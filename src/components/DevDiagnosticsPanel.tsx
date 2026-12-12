@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { MAX_LOADED_PHOTOS } from '../engine/AssetManager.ts';
 import type {
   EngineDiagnosticsSnapshot,
+  FlowerInspectionState,
   Gate2TuningParams,
   PaletteOverrideMode,
   PhotoMetadata,
@@ -23,6 +24,7 @@ export interface DevDiagnosticsPanelProps {
   onToggleAutoPlay: () => void;
   onReplay: () => void;
   onUpdateTuning: (patch: Partial<Gate2TuningParams>) => void;
+  onUpdateFlowerInspection: (patch: Partial<FlowerInspectionState>) => void;
 }
 
 const QUALITY_MODES: readonly { id: QualityMode; label: string }[] = [
@@ -58,6 +60,7 @@ export function DevDiagnosticsPanel({
   onToggleAutoPlay,
   onReplay,
   onUpdateTuning,
+  onUpdateFlowerInspection,
 }: DevDiagnosticsPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -124,7 +127,7 @@ export function DevDiagnosticsPanel({
       data-ui-interactive="true"
     >
       <div className="dev-drawer__header">
-        <h2 className="dev-drawer__title">Gate 2 Controls &amp; Diagnostics</h2>
+        <h2 className="dev-drawer__title">Developer Controls &amp; Telemetry</h2>
         <button
           type="button"
           className="dev-chip"
@@ -338,6 +341,11 @@ export function DevDiagnosticsPanel({
               {snapshot.drawCalls} / {snapshot.triangles}
             </span>
 
+            <span className="dev-metrics-grid__key">Rose petals / verts</span>
+            <span className="dev-metrics-grid__val">
+              {snapshot.flowerStats.petalCount} / {snapshot.flowerStats.vertexCount}
+            </span>
+
             <span className="dev-metrics-grid__key">Frame med / p95</span>
             <span className="dev-metrics-grid__val">
               {quality.medianFrameTimeMs.toFixed(1)} / {quality.p95FrameTimeMs.toFixed(1)} ms (~
@@ -497,6 +505,342 @@ export function DevDiagnosticsPanel({
               Gate 1 calibration rig: {tuning.showCalibrationCore ? 'On' : 'Off'}
             </button>
           </div>
+        </section>
+        {/* 5. Gate 3A Isolated Botanical Inspection */}
+        <section className="dev-section">
+          <h3 className="dev-section__title">Gate 3A Rose Inspection</h3>
+          <div className="dev-row">
+            <button
+              type="button"
+              className={`dev-chip ${snapshot.flowerInspection.enabled ? 'dev-chip--active' : ''}`}
+              onClick={() =>
+                onUpdateFlowerInspection({
+                  enabled: !snapshot.flowerInspection.enabled,
+                })
+              }
+            >
+              Isolated Rose Mode: {snapshot.flowerInspection.enabled ? 'On' : 'Off'}
+            </button>
+          </div>
+
+          {snapshot.flowerInspection.enabled && (
+            <>
+              <div className="dev-row">
+                <button
+                  type="button"
+                  className="dev-chip"
+                  onClick={() =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: 0,
+                      cameraElevationDeg: 18,
+                      cameraDistance: 3.3,
+                      cameraTargetY: 0.12,
+                    })
+                  }
+                >
+                  Front
+                </button>
+                <button
+                  type="button"
+                  className="dev-chip"
+                  onClick={() =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: 86,
+                      cameraElevationDeg: 14,
+                      cameraDistance: 3.3,
+                      cameraTargetY: 0.06,
+                    })
+                  }
+                >
+                  Side
+                </button>
+                <button
+                  type="button"
+                  className="dev-chip"
+                  onClick={() =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: 12,
+                      cameraElevationDeg: 76,
+                      cameraDistance: 2.9,
+                      cameraTargetY: 0.16,
+                    })
+                  }
+                >
+                  Top
+                </button>
+                <button
+                  type="button"
+                  className="dev-chip"
+                  onClick={() =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: 32,
+                      cameraElevationDeg: 30,
+                      cameraDistance: 3.35,
+                      cameraTargetY: 0.16,
+                    })
+                  }
+                >
+                  3/4
+                </button>
+                <button
+                  type="button"
+                  className="dev-chip"
+                  onClick={() =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: 22,
+                      cameraElevationDeg: 36,
+                      cameraDistance: 1.75,
+                      cameraTargetY: 0.24,
+                    })
+                  }
+                >
+                  Macro
+                </button>
+              </div>
+
+              <label className="dev-slider-row">
+                <span>Bloom progress</span>
+                <span>{(snapshot.flowerInspection.config.bloomProgress * 100).toFixed(0)}%</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={snapshot.flowerInspection.config.bloomProgress}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        bloomProgress: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Petal separation</span>
+                <span>{(snapshot.flowerInspection.config.separationProgress * 100).toFixed(0)}%</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={snapshot.flowerInspection.config.separationProgress}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        separationProgress: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Petal count</span>
+                <span>{snapshot.flowerInspection.config.petalCount}</span>
+                <input
+                  type="range"
+                  min={18}
+                  max={48}
+                  step={1}
+                  value={snapshot.flowerInspection.config.petalCount}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        petalCount: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Petal width</span>
+                <span>{snapshot.flowerInspection.config.petalWidth.toFixed(2)}×</span>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.5}
+                  step={0.02}
+                  value={snapshot.flowerInspection.config.petalWidth}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        petalWidth: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Curvature</span>
+                <span>{snapshot.flowerInspection.config.curvature.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={0.4}
+                  max={1.8}
+                  step={0.05}
+                  value={snapshot.flowerInspection.config.curvature}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        curvature: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Cupping</span>
+                <span>{snapshot.flowerInspection.config.cupping.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={0.3}
+                  max={1.8}
+                  step={0.05}
+                  value={snapshot.flowerInspection.config.cupping}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        cupping: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Edge curl</span>
+                <span>{snapshot.flowerInspection.config.edgeCurl.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={2.0}
+                  step={0.05}
+                  value={snapshot.flowerInspection.config.edgeCurl}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        edgeCurl: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Wind strength</span>
+                <span>{snapshot.flowerInspection.config.windStrength.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={2.0}
+                  step={0.05}
+                  value={snapshot.flowerInspection.config.windStrength}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      config: {
+                        ...snapshot.flowerInspection.config,
+                        windStrength: Number(e.target.value),
+                      },
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Camera distance</span>
+                <span>{snapshot.flowerInspection.cameraDistance.toFixed(2)}</span>
+                <input
+                  type="range"
+                  min={1.4}
+                  max={6.5}
+                  step={0.05}
+                  value={snapshot.flowerInspection.cameraDistance}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      cameraDistance: Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <label className="dev-slider-row">
+                <span>Camera rotation</span>
+                <span>{snapshot.flowerInspection.cameraAzimuthDeg.toFixed(0)}°</span>
+                <input
+                  type="range"
+                  min={-180}
+                  max={180}
+                  step={2}
+                  value={snapshot.flowerInspection.cameraAzimuthDeg}
+                  onChange={(e) =>
+                    onUpdateFlowerInspection({
+                      cameraAzimuthDeg: Number(e.target.value),
+                    })
+                  }
+                />
+              </label>
+
+              <div className="dev-color-row">
+                <label>
+                  <span>Base</span>
+                  <input
+                    type="color"
+                    value={snapshot.flowerInspection.config.baseColorHex}
+                    onChange={(e) =>
+                      onUpdateFlowerInspection({
+                        config: {
+                          ...snapshot.flowerInspection.config,
+                          baseColorHex: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>Mid</span>
+                  <input
+                    type="color"
+                    value={snapshot.flowerInspection.config.midColorHex}
+                    onChange={(e) =>
+                      onUpdateFlowerInspection({
+                        config: {
+                          ...snapshot.flowerInspection.config,
+                          midColorHex: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  <span>Tip</span>
+                  <input
+                    type="color"
+                    value={snapshot.flowerInspection.config.tipColorHex}
+                    onChange={(e) =>
+                      onUpdateFlowerInspection({
+                        config: {
+                          ...snapshot.flowerInspection.config,
+                          tipColorHex: e.target.value,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </aside>

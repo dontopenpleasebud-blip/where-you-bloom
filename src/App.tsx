@@ -4,9 +4,11 @@ import { ExperienceCanvas } from './components/ExperienceCanvas.tsx';
 import { NarrativeOverlay } from './components/NarrativeOverlay.tsx';
 import type { RenderEngine } from './engine/RenderEngine.ts';
 import {
+  DEFAULT_FLOWER_INSPECTION_STATE,
   DEFAULT_GATE2_TUNING,
   GATE2_CHAPTERS,
   type EngineDiagnosticsSnapshot,
+  type FlowerInspectionState,
   type Gate2TuningParams,
   type PhotoMetadata,
   type QualityMode,
@@ -64,6 +66,11 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   sharpPhotoOpacity: 0,
   isAutoPlaying: false,
   tuning: { ...DEFAULT_GATE2_TUNING },
+  flowerInspection: {
+    ...DEFAULT_FLOWER_INSPECTION_STATE,
+    config: { ...DEFAULT_FLOWER_INSPECTION_STATE.config },
+  },
+  flowerStats: { petalCount: 38, vertexCount: 0 },
   drawCalls: 0,
   triangles: 0,
   points: 0,
@@ -107,6 +114,12 @@ export function App() {
     (engine: RenderEngine | null) => {
       engineRef.current = engine;
       syncPhotoMetadata(engine);
+      if (engine && typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('inspect') === 'flower') {
+          engine.updateFlowerInspection({ enabled: true });
+        }
+      }
     },
     [syncPhotoMetadata],
   );
@@ -199,6 +212,13 @@ export function App() {
     engineRef.current?.updateTuning(patch);
   }, []);
 
+  const handleUpdateFlowerInspection = useCallback(
+    (patch: Partial<FlowerInspectionState>) => {
+      engineRef.current?.updateFlowerInspection(patch);
+    },
+    [],
+  );
+
   return (
     <>
       <ExperienceCanvas
@@ -211,11 +231,11 @@ export function App() {
       <NarrativeOverlay
         chapters={GATE2_CHAPTERS}
         activeChapterIndex={snapshot.timeline.activeChapterIndex}
-        visualProgress={snapshot.timeline.visualProgress}
-        activeSharpSlot={snapshot.activeSharpSlot}
+        chapterProgress={snapshot.timeline.chapterProgress}
         reducedMotion={effectiveReducedMotion}
         isAutoPlaying={snapshot.isAutoPlaying}
         controlsVisible={controlsVisible}
+        isInspectionMode={snapshot.flowerInspection.enabled}
         onToggleReducedMotion={handleToggleReducedMotion}
         onToggleControls={handleToggleControls}
         onToggleAutoPlay={handleToggleAutoPlay}
@@ -239,6 +259,7 @@ export function App() {
         onToggleAutoPlay={handleToggleAutoPlay}
         onReplay={handleReplay}
         onUpdateTuning={handleUpdateTuning}
+        onUpdateFlowerInspection={handleUpdateFlowerInspection}
       />
     </>
   );

@@ -1,16 +1,14 @@
-import type {
-  ChapterDefinition,
-  PhotoSlotId,
-} from '../engine/types.ts';
+import type { CSSProperties } from 'react';
+import type { ChapterDefinition } from '../engine/types.ts';
 
 export interface NarrativeOverlayProps {
   chapters: readonly ChapterDefinition[];
   activeChapterIndex: number;
-  visualProgress: number;
-  activeSharpSlot: PhotoSlotId | null;
+  chapterProgress: number;
   reducedMotion: boolean;
   isAutoPlaying: boolean;
   controlsVisible: boolean;
+  isInspectionMode: boolean;
   onToggleReducedMotion: () => void;
   onToggleControls: () => void;
   onToggleAutoPlay: () => void;
@@ -19,18 +17,35 @@ export interface NarrativeOverlayProps {
   onAccessibleTap: () => void;
 }
 
+function clamp01(val: number): number {
+  return Math.max(0, Math.min(1, val));
+}
+
+function splitEditorialTitle(title: string): { lead: string; italicTail: string } {
+  const words = title.trim().split(/\s+/);
+  if (words.length <= 1) {
+    return { lead: '', italicTail: title };
+  }
+  const splitCount = words.length >= 4 ? 2 : 1;
+  const splitIdx = words.length - splitCount;
+  return {
+    lead: `${words.slice(0, splitIdx).join(' ')} `,
+    italicTail: words.slice(splitIdx).join(' '),
+  };
+}
+
 /**
- * Minimal, photography-first semantic HTML overlay driving native browser scroll
- * across Gate 2 chapters without obscuring portrait subjects.
+ * Editorial scroll-driven storytelling overlay keeping portraits and the
+ * living rose unobstructed with generous breathing room and quiet controls.
  */
 export function NarrativeOverlay({
   chapters,
   activeChapterIndex,
-  visualProgress,
-  activeSharpSlot,
+  chapterProgress,
   reducedMotion,
   isAutoPlaying,
   controlsVisible,
+  isInspectionMode,
   onToggleReducedMotion,
   onToggleControls,
   onToggleAutoPlay,
@@ -38,24 +53,43 @@ export function NarrativeOverlay({
   onReplay,
   onAccessibleTap,
 }: NarrativeOverlayProps) {
-  const progressPercent = Math.round(visualProgress * 100);
   const currentChapter = chapters[activeChapterIndex] ?? chapters[0];
   const isOpening = activeChapterIndex === 0;
   const isEnd = activeChapterIndex === chapters.length - 1;
 
+  // Smooth scroll-synchronized reveal envelope within each chapter beat
+  const enterT = clamp01(chapterProgress / 0.16);
+  const exitT = clamp01((1 - chapterProgress) / 0.14);
+  const revealFactor = reducedMotion
+    ? 1
+    : isOpening
+      ? Math.max(0.92, exitT)
+      : isEnd
+        ? Math.max(0.88, enterT)
+        : Math.min(enterT, exitT);
+
+  const shiftPx = reducedMotion ? 0 : (1 - enterT) * 14 - (1 - exitT) * 10;
+  const captionStyle = {
+    '--chapter-reveal': revealFactor.toFixed(3),
+    '--chapter-shift': `${shiftPx.toFixed(1)}px`,
+  } as CSSProperties;
+
+  const titleParts = splitEditorialTitle(currentChapter.title);
+
   return (
     <div className="experience-shell">
-      <a className="skip-link" href="#gate2-end">
+      <a className="skip-link" href="#experience-end">
         Skip to end controls
       </a>
 
       <header className="shell-header">
         <div className="shell-header__brand">
-          <span className="shell-header__title">Where You Bloom</span>
-          <span className="shell-header__tag">
-            Gate 2 living portraits · {progressPercent}%
-            {activeSharpSlot ? ` · Portrait ${activeSharpSlot}` : ''}
+          <span className="shell-header__title">
+            Where You <em className="editorial-em">Bloom</em>
           </span>
+          {isInspectionMode && (
+            <span className="shell-header__tag">Botanical Study · Isolated View</span>
+          )}
         </div>
 
         <div className="shell-header__controls" data-ui-interactive="true">
@@ -89,33 +123,34 @@ export function NarrativeOverlay({
         </div>
       </header>
 
-      <nav
-        className="chapter-rail"
-        aria-label="Portrait timeline chapters"
-        data-ui-interactive="true"
-      >
-        {chapters.map((chapter) => {
-          const isActive = chapter.index === activeChapterIndex;
-          return (
-            <button
-              key={chapter.id}
-              type="button"
-              className={`chapter-rail__item ${isActive ? 'chapter-rail__item--active' : ''}`}
-              onClick={() => onJumpToChapter(chapter.id)}
-              aria-label={`Jump to ${chapter.title}`}
-              aria-current={isActive ? 'step' : undefined}
-              title={chapter.title}
-            />
-          );
-        })}
-      </nav>
+      {!isInspectionMode && (
+        <nav
+          className="chapter-rail"
+          aria-label="Timeline chapters"
+          data-ui-interactive="true"
+        >
+          {chapters.map((chapter) => {
+            const isActive = chapter.index === activeChapterIndex;
+            return (
+              <button
+                key={chapter.id}
+                type="button"
+                className={`chapter-rail__item ${isActive ? 'chapter-rail__item--active' : ''}`}
+                onClick={() => onJumpToChapter(chapter.id)}
+                aria-label={`Jump to ${chapter.title}`}
+                aria-current={isActive ? 'step' : undefined}
+                title={chapter.title}
+              />
+            );
+          })}
+        </nav>
+      )}
 
-      {/* Native scroll milestones driving 0..1 progress */}
       <main className="narrative-track" id="main-content">
         {chapters.map((chapter, idx) => (
           <section
             key={chapter.id}
-            id={idx === chapters.length - 1 ? 'gate2-end' : undefined}
+            id={idx === chapters.length - 1 ? 'experience-end' : undefined}
             className="narrative-milestone"
             aria-labelledby={`milestone-heading-${chapter.id}`}
             data-chapter-id={chapter.id}
@@ -127,12 +162,14 @@ export function NarrativeOverlay({
         ))}
       </main>
 
-      {/* Subtle floating caption kept clear of the central portrait frame */}
-      {currentChapter && (
-        <div className="cinematic-caption" aria-live="polite">
+      {!isInspectionMode && currentChapter && (
+        <div className="cinematic-caption" aria-live="polite" style={captionStyle}>
           <div className="cinematic-caption__inner">
             <p className="cinematic-caption__label">{currentChapter.label}</p>
-            <h1 className="cinematic-caption__heading">{currentChapter.title}</h1>
+            <h1 className="cinematic-caption__heading">
+              {titleParts.lead}
+              <em className="editorial-em">{titleParts.italicTail}</em>
+            </h1>
             <p className="cinematic-caption__copy">{currentChapter.subtitle}</p>
 
             {(isOpening || isEnd) && (
@@ -144,7 +181,7 @@ export function NarrativeOverlay({
                       className="shell-button shell-button--primary"
                       onClick={() => onJumpToChapter(chapters[2]?.id ?? 'photo-a-rest')}
                     >
-                      Reveal first portrait
+                      Begin journey
                     </button>
                     {!reducedMotion && (
                       <button

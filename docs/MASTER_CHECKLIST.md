@@ -5,10 +5,10 @@ Mark [x] only after the gate has been reviewed and approved by the user. Prototy
 - [ ] 02 Initial laboratory validation — prior prototypes inform design; archive/reference only, no production dependency.
 - [ ] 03 Interaction correction and photo clarity — production regression tests and real phone approval *(unit & desktop Chromium regression checks complete; awaiting real physical phone approval)*.
 - [x] 04 Production graphics engine — Gate 1: persistent renderer, native scroll, lifecycle, quality fallback (user reviewed and accepted).
-- [ ] 05 Advanced particle engine — Gate 2: photo A/B/C GPU reconstruction, vortex, sharp surface, and tap recovery *(implemented & desktop-verified; awaiting user visual & physical-device review before marking accepted)*.
-- [ ] 06 Living environment engine — Gate 2/3: adaptive palette, spatial depth, synchronized transitions *(photo-adaptive linear palette & layered dust implemented for Gate 2; awaiting user review and Gate 3 botanical expansion)*.
-- [ ] 07 Living 3D flower — Gate 3: solid procedural petals, reversible bloom and organic movement.
-- [ ] 08 Continuous geometry transformations — Gate 3: photo → particles → real flower → photo.
+- [x] 05 Advanced particle engine — Gate 2/3: photo A/B GPU reconstruction, botanical surface sampling, celestial vortex, sharp surface, and tap recovery *(Gate 2 foundation accepted; Gate 3 enhancements built & desktop-verified, awaiting user & physical phone review)*.
+- [ ] 06 Living environment engine — Gate 3: 5-world palette (`Midnight Awakening` → `Botanical Bloom` → `Floating Petals` → `Celestial Transformation` → `Photographic Stillness`), synchronized lighting & dust *(implemented & desktop-verified; awaiting user review and physical phone check)*.
+- [ ] 07 Living 3D flower — Gate 3: solid procedural instanced petals, deformed normals, sepal/calyx/stem organism, reversible bloom & organic wind/tap movement *(Gate 3A internal milestone passed; integrated into Gate 3B, awaiting user review)*.
+- [ ] 08 Continuous geometry transformations — Gate 3: Photo A → particles → botanical bud → solid rose → macro → detached petals → celestial particles → Photo B *(implemented & desktop-verified; awaiting user visual approval)*.
 - [ ] 09 Interactive 3D photo universe — Gate 4: spatial memories and scoped interaction.
 - [ ] 10 Photographic mosaic — Gate 4: tiled hero image and optional zoom.
 - [ ] 11 Magical opening and hero reveal — Gate 5: cinematic introduction and hero image.

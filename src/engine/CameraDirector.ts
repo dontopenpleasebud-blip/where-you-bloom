@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { clamp01 } from './TimelineDirector.ts';
 import type { CameraPose } from './types.ts';
 
+import { smoothstep } from './TimelineChoreography.ts';
+
 export interface CameraUpdateInput {
   visualProgress: number;
   elapsedSeconds: number;
@@ -12,6 +14,10 @@ export interface CameraUpdateInput {
   planeHeight: number;
   vortexEnergy: number;
   restingCalmness: number;
+  flowerOpacity: number;
+  macroWeight: number;
+  separationProgress: number;
+  celestialShift: number;
 }
 
 /**
@@ -64,6 +70,42 @@ export class CameraDirector {
     return out;
   }
 
+  public updateInspectionOrbit(params: {
+    distance: number;
+    azimuthDeg: number;
+    elevationDeg: number;
+    targetY: number;
+    hoverX: number;
+    hoverY: number;
+    reducedMotion: boolean;
+  }): CameraPose {
+    const aspectScale = this.aspect < 0.8 ? Math.pow(0.8 / Math.max(0.35, this.aspect), 0.55) : 1.0;
+    const safeDist = Math.max(1.25, Math.min(9.5, params.distance * aspectScale));
+    const az = (params.azimuthDeg * Math.PI) / 180;
+    const el = (Math.max(-35, Math.min(82, params.elevationDeg)) * Math.PI) / 180;
+    const hoverScale = params.reducedMotion ? 0 : 0.12;
+
+    const cosEl = Math.cos(el);
+    const x = Math.sin(az) * cosEl * safeDist + params.hoverX * hoverScale;
+    const y = Math.sin(el) * safeDist + params.targetY + params.hoverY * hoverScale;
+    const z = Math.cos(az) * cosEl * safeDist;
+
+    this.camera.position.set(x, y, z);
+    this.lookAtTarget.set(0, params.targetY, 0);
+    this.camera.lookAt(this.lookAtTarget);
+    this.camera.updateMatrixWorld();
+
+    return {
+      positionX: x,
+      positionY: y,
+      positionZ: z,
+      targetX: 0,
+      targetY: params.targetY,
+      targetZ: 0,
+      fov: this.camera.fov,
+    };
+  }
+
   public update(input: CameraUpdateInput): CameraPose {
     const p = clamp01(input.visualProgress);
     const vFovRad = (this.camera.fov * Math.PI) / 180;
@@ -76,37 +118,66 @@ export class CameraDirector {
 
     const distForH = (input.planeHeight * 0.5) / (tanHalfV * fillRatioV);
     const distForW = (input.planeWidth * 0.5) / (tanHalfH * fillRatioH);
-    const baseDist = Math.max(4.6, distForH, distForW);
+    const photoBaseDist = Math.max(4.6, distForH, distForW);
 
     const motionScale = input.reducedMotion ? 0 : 1;
-    // Calm down hover & orbital motion smoothly when a sharp portrait is resting.
-    const transitFreedom = 1 - input.restingCalmness * 0.82;
-    const vortexOrbit = input.vortexEnergy * motionScale;
+    const transitFreedom = 1 - input.restingCalmness * 0.85;
+    const aspectPad = this.aspect < 0.8 ? Math.pow(0.8 / Math.max(0.35, this.aspect), 0.52) : 1.0;
 
+    // Continuous Gate 3B botanical camera arc:
+    // - Photos A & B: flat level framing at photoBaseDist
+    // - Rosebud & bloom: glides closer (~3.4 * aspectPad) at elevated 3/4 angle
+    // - Macro exploration: intimate descent into luminous core (~1.85 * aspectPad)
+    // - Petal vortex & celestial drift: expands smoothly (~4.3 * aspectPad) to give flight room
+    const botPresence = smoothstep(0.30, 0.45, p) * (1 - smoothstep(0.86, 0.94, p));
+    const macroW = clamp01(input.macroWeight);
+    const vortexPull = smoothstep(0.73, 0.81, p) * (1 - smoothstep(0.88, 0.95, p));
+
+    const roseDist = (3.35 - 0.12 * smoothstep(0.45, 0.66, p)) * aspectPad;
+    const macroDist = 1.78 * aspectPad;
+    const vortexDist = 4.25 * aspectPad;
+
+    let baseDist = photoBaseDist + (roseDist - photoBaseDist) * botPresence;
+    baseDist = baseDist + (macroDist - baseDist) * macroW;
+    baseDist = baseDist + (vortexDist - baseDist) * vortexPull * 0.72;
+
+    const azAngle =
+      botPresence * (0.42 + smoothstep(0.44, 0.72, p) * 0.35 - vortexPull * 0.25) +
+      Math.sin(input.elapsedSeconds * 0.24) * 0.055 * motionScale * botPresence * (1 - macroW * 0.6);
+    const elAngle =
+      botPresence * (0.34 + macroW * 0.40 - vortexPull * 0.12);
+
+    const cosEl = Math.cos(elAngle);
     const orbitX =
-      Math.sin(p * Math.PI * 3.0) * 0.68 * vortexOrbit +
-      Math.sin(input.elapsedSeconds * 0.28) * 0.05 * motionScale * transitFreedom;
+      Math.sin(azAngle) * cosEl * baseDist * botPresence +
+      Math.sin(p * Math.PI * 3.0) * 0.42 * input.vortexEnergy * motionScale +
+      Math.sin(input.elapsedSeconds * 0.28) * 0.04 * motionScale * transitFreedom;
     const orbitY =
-      Math.cos(p * Math.PI * 2.2) * 0.24 * vortexOrbit +
-      Math.cos(input.elapsedSeconds * 0.22) * 0.035 * motionScale * transitFreedom;
+      Math.sin(elAngle) * baseDist * botPresence +
+      Math.cos(p * Math.PI * 2.2) * 0.16 * input.vortexEnergy * motionScale +
+      Math.cos(input.elapsedSeconds * 0.22) * 0.03 * motionScale * transitFreedom;
     const orbitZ =
-      -0.38 * vortexOrbit +
-      Math.sin(p * Math.PI) * 0.14 * transitFreedom * motionScale;
+      (botPresence > 0.001
+        ? photoBaseDist * (1 - botPresence) + Math.cos(azAngle) * cosEl * baseDist * botPresence
+        : photoBaseDist) +
+      Math.sin(p * Math.PI) * 0.10 * transitFreedom * motionScale;
 
-    const parallaxX = input.hoverX * 0.16 * motionScale * transitFreedom;
-    const parallaxY = input.hoverY * 0.1 * motionScale * transitFreedom;
+    const parallaxX = input.hoverX * 0.14 * motionScale * transitFreedom;
+    const parallaxY = input.hoverY * 0.09 * motionScale * transitFreedom;
 
-    // Slight upward framing lift on narrow portrait screens leaves clean space for bottom caption.
-    const portraitLiftY = this.aspect < 0.75 ? -0.14 : -0.03;
+    const portraitLiftY = this.aspect < 0.75 ? -0.10 : -0.02;
+    const targetY =
+      portraitLiftY * (1 - botPresence) +
+      (0.06 + macroW * 0.18 + vortexPull * 0.14) * botPresence;
 
     this.camera.position.set(
       orbitX + parallaxX,
-      orbitY + parallaxY + portraitLiftY * 0.35,
-      baseDist + orbitZ,
+      orbitY + parallaxY + targetY * (1 - botPresence * 0.35),
+      orbitZ,
     );
     this.lookAtTarget.set(
-      parallaxX * 0.22,
-      portraitLiftY + parallaxY * 0.18,
+      parallaxX * 0.2,
+      targetY + parallaxY * 0.16,
       0,
     );
     this.camera.lookAt(this.lookAtTarget);

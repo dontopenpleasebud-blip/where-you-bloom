@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp01 } from './TimelineDirector.ts';
+import type { EnvironmentWeights } from './botanical/BotanicalChoreography.ts';
 import type {
   Gate2TuningParams,
   PhotoPalette,
@@ -24,6 +25,7 @@ const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
   uniform float uProgress;
   uniform float uMotionScale;
   uniform float uHaloIntensity;
+  uniform float uCelestialShift;
   uniform float uTapStrength;
 
   varying vec3 vWorldDir;
@@ -33,16 +35,24 @@ const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float elevation = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);
 
     float driftPhase = uTime * 0.11 * uMotionScale;
-    float veil = sin(dir.x * 2.2 + driftPhase + uProgress * 2.0)
-               * cos(dir.z * 1.9 - driftPhase * 0.65) * 0.5 + 0.5;
-    float horizonBand = exp(-pow((dir.y + 0.05) * 2.2, 2.0));
-    float centerHalo = exp(-dot(dir.xy, dir.xy) * 2.4);
+    float veil = sin(dir.x * 2.1 + driftPhase + uProgress * 2.2)
+               * cos(dir.z * 1.8 - driftPhase * 0.65) * 0.5 + 0.5;
+    float horizonBand = exp(-pow((dir.y + 0.06) * 2.3, 2.0));
+    float centerHalo = exp(-dot(dir.xy * vec2(0.85, 1.0), dir.xy * vec2(0.85, 1.0)) * 2.8);
 
-    vec3 baseCol = mix(uHorizonColor, uZenithColor, smoothstep(0.15, 0.92, elevation));
-    vec3 glowMix = uGlowColor * (horizonBand * 0.34 + centerHalo * 0.24 * uHaloIntensity) * (0.65 + 0.35 * veil);
-    vec3 tapGlow = uGlowColor * (uTapStrength * 0.07 * centerHalo);
+    float edgeVignette = smoothstep(1.18, 0.25, length(dir.xy));
+    vec3 baseCol = mix(uHorizonColor, uZenithColor, smoothstep(0.12, 0.92, elevation));
+    baseCol *= 0.80 + 0.20 * edgeVignette;
 
-    gl_FragColor = vec4(baseCol + glowMix + tapGlow, 1.0);
+    vec3 glowMix = uGlowColor
+      * (horizonBand * 0.30 + centerHalo * 0.32 * uHaloIntensity)
+      * (0.72 + 0.28 * veil);
+
+    float nebulaRipple = sin(dir.y * 5.0 - driftPhase * 1.4 + dir.x * 2.5) * 0.5 + 0.5;
+    vec3 celestialTint = uGlowColor * (uCelestialShift * 0.14 * nebulaRipple * edgeVignette);
+    vec3 tapGlow = uGlowColor * (uTapStrength * 0.06 * centerHalo);
+
+    gl_FragColor = vec4(baseCol + glowMix + celestialTint + tapGlow, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -75,15 +85,14 @@ const AMBIENT_DUST_VERTEX_SHADER = /* glsl */ `
     float layerSpeed = mix(0.10, 0.28, aLayer / 2.0) * mix(0.65, 1.45, uEnergy);
     float t = uTime * layerSpeed * uMotionScale;
 
-    float swirl = uProgress * (0.4 + aLayer * 0.22) + uEnergy * 0.35;
+    float swirl = uProgress * (0.45 + aLayer * 0.24) + uEnergy * 0.42;
     float angle = aSeed * 6.2831853 + swirl;
-    float orbit = 0.14 + 0.16 * sin(aSeed * 17.3 + uProgress * 3.14159);
+    float orbit = 0.14 + 0.18 * sin(aSeed * 17.3 + uProgress * 3.14159);
 
     pos.x += cos(t + angle) * orbit;
-    pos.y += sin(t * 0.8 + aSeed * 11.1) * 0.14 + (uProgress - 0.5) * 0.16 * (aLayer - 1.0);
+    pos.y += sin(t * 0.8 + aSeed * 11.1) * 0.14 + (uProgress - 0.5) * 0.18 * (aLayer - 1.0);
     pos.z += sin(t * 0.55 + angle) * 0.12;
 
-    // Subtle localized ambient sway on deliberate tap (never during normal scroll).
     float tapInfluence = 0.0;
     if (uTapStrength > 0.001) {
       vec2 delta = pos.xy - uTapWorldPos.xy;
@@ -96,17 +105,19 @@ const AMBIENT_DUST_VERTEX_SHADER = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPosition;
 
-    // Attenuate foreground motes over the central portrait zone during sharp resting states
-    // so dust never obscures facial features.
     float centerDist = length(pos.xy * vec2(0.55, 0.5));
-    float centerClearance = mix(1.0, smoothstep(0.55, 1.45, centerDist), uCalmness * (aLayer > 1.2 ? 0.95 : 0.6));
+    float centerClearance = mix(
+      aLayer > 1.5 ? 0.55 : 0.92,
+      smoothstep(0.55, 1.45, centerDist),
+      uCalmness * (aLayer > 1.2 ? 0.96 : 0.65)
+    );
 
     float depthScale = clamp(5.8 / max(1.2, -mvPosition.z), 0.35, 1.85);
     float twinkle = 0.84 + 0.16 * sin(uTime * 0.9 * uMotionScale + aSeed * 37.0);
     float sizePx = aSize * uPixelRatio * depthScale * twinkle;
-    gl_PointSize = clamp(sizePx, 1.0, 16.0);
+    gl_PointSize = clamp(sizePx, 0.9, 10.5);
 
-    float layerAlpha = aLayer < 0.5 ? 0.34 : (aLayer < 1.5 ? 0.44 : 0.22);
+    float layerAlpha = aLayer < 0.5 ? 0.32 : (aLayer < 1.5 ? 0.38 : 0.16);
     vAlpha = layerAlpha * twinkle * centerClearance * clamp(uDensity, 0.0, 2.0) * (1.0 + tapInfluence * 0.35);
     vLayer = aLayer;
     vColorMix = aColorMix;
@@ -130,14 +141,14 @@ const AMBIENT_DUST_FRAGMENT_SHADER = /* glsl */ `
     float dist = length(centered);
     if (dist > 0.5) discard;
 
-    float edgeSoftness = vLayer > 1.5 ? 0.08 : 0.2;
+    float edgeSoftness = vLayer > 1.5 ? 0.08 : 0.22;
     float radial = smoothstep(0.5, edgeSoftness, dist);
-    float core = smoothstep(0.24, 0.0, dist) * 0.35;
+    float core = smoothstep(0.22, 0.0, dist) * 0.32;
 
     vec3 baseTint = mix(uBlushColor, uAccentColor, vColorMix);
     vec3 finalColor = mix(baseTint, uIvoryColor, clamp(core + vTapGlow * 0.5, 0.0, 1.0));
 
-    gl_FragColor = vec4(finalColor, clamp((radial * 0.72 + core * 0.25) * vAlpha, 0.0, 0.85));
+    gl_FragColor = vec4(finalColor, clamp((radial * 0.72 + core * 0.22) * vAlpha, 0.0, 0.80));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -162,19 +173,27 @@ export interface EnvironmentUpdateInput {
   tapWorldPos: THREE.Vector3;
   vortexEnergy: number;
   restingCalmness: number;
+  celestialShift: number;
+  envWeights: EnvironmentWeights;
   slotWeightA: number;
   slotWeightB: number;
-  slotWeightC: number;
   paletteA: PhotoPalette;
   paletteB: PhotoPalette;
-  paletteC: PhotoPalette;
   tuning: Gate2TuningParams;
 }
 
+export interface EnvironmentLightingSnapshot {
+  keyDir: THREE.Vector3;
+  keyColor: THREE.Color;
+  keyIntensity: number;
+  rimDir: THREE.Vector3;
+  rimColor: THREE.Color;
+}
+
 /**
- * Photo-responsive living 3D atmosphere combining linear-space color interpolation,
- * three clean world-space dust depth layers, soft lighting, and an optional
- * Gate 1 calibration rig (hidden by default in Gate 2).
+ * Multi-world atmospheric engine blending continuously across:
+ * A) Midnight Awakening · B) Botanical Bloom · C) Floating Petals ·
+ * D) Celestial Transformation · E) Photo-Adaptive Stillness.
  */
 export class EnvironmentDirector {
   private readonly root = new THREE.Group();
@@ -187,7 +206,6 @@ export class EnvironmentDirector {
   private readonly particleMaterial: THREE.ShaderMaterial;
   private readonly particlePoints: THREE.Points;
 
-  // Optional Gate 1 calibration geometry (preserved for dev inspection only, off by default).
   private readonly sculptureGroup = new THREE.Group();
   private ringGeometries: THREE.TorusGeometry[] = [];
   private readonly ringMaterial: THREE.MeshStandardMaterial;
@@ -199,17 +217,49 @@ export class EnvironmentDirector {
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
 
+  private readonly midnightZen = new THREE.Color('#07030c');
+  private readonly midnightHor = new THREE.Color('#160921');
+  private readonly midnightGlow = new THREE.Color('#663450');
+
+  private readonly bloomZen = new THREE.Color('#14050c');
+  private readonly bloomHor = new THREE.Color('#360f20');
+  private readonly bloomGlow = new THREE.Color('#bc5b71');
+
+  private readonly petalsZen = new THREE.Color('#12061c');
+  private readonly petalsHor = new THREE.Color('#300e35');
+  private readonly petalsGlow = new THREE.Color('#c85e9c');
+
+  private readonly celZen = new THREE.Color('#04091b');
+  private readonly celHor = new THREE.Color('#0f1c42');
+  private readonly celGlow = new THREE.Color('#6f9ef2');
+
   private readonly plumVoid = new THREE.Color('#0c0611');
   private readonly plumBase = new THREE.Color('#1a0c23');
   private readonly champagneBase = new THREE.Color('#e0bd90');
+
   private readonly colA = new THREE.Color();
   private readonly colB = new THREE.Color();
-  private readonly colC = new THREE.Color();
-  private readonly blendedDom = new THREE.Color();
-  private readonly blendedAcc = new THREE.Color();
+  private readonly blendedPhotoDom = new THREE.Color();
+  private readonly blendedPhotoAcc = new THREE.Color();
+
   private readonly tmpZenith = new THREE.Color();
   private readonly tmpHorizon = new THREE.Color();
   private readonly tmpGlow = new THREE.Color();
+  private readonly tmpAccDust = new THREE.Color();
+  private readonly tmpBlushDust = new THREE.Color();
+
+  private readonly lightingSnapshot: EnvironmentLightingSnapshot = {
+    keyDir: new THREE.Vector3(0.55, 0.82, 0.45).normalize(),
+    keyColor: new THREE.Color('#ffe0c4'),
+    keyIntensity: 1.1,
+    rimDir: new THREE.Vector3(-0.75, 0.35, -0.75).normalize(),
+    rimColor: new THREE.Color('#eb93aa'),
+  };
+
+  private readonly warmKeyCol = new THREE.Color('#ffe1c4');
+  private readonly celKeyCol = new THREE.Color('#d2e4ff');
+  private readonly roseRimCol = new THREE.Color('#eb93aa');
+  private readonly celRimCol = new THREE.Color('#86b4ff');
 
   private currentAmbientCount: number;
   private currentSculptureSegments: number;
@@ -224,13 +274,14 @@ export class EnvironmentDirector {
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        uZenithColor: { value: new THREE.Color('#0c0611') },
-        uHorizonColor: { value: new THREE.Color('#1d0e26') },
-        uGlowColor: { value: new THREE.Color('#512b45') },
+        uZenithColor: { value: new THREE.Color('#07030c') },
+        uHorizonColor: { value: new THREE.Color('#160921') },
+        uGlowColor: { value: new THREE.Color('#663450') },
         uTime: { value: 0 },
         uProgress: { value: 0 },
         uMotionScale: { value: 1 },
         uHaloIntensity: { value: 1 },
+        uCelestialShift: { value: 0 },
         uTapStrength: { value: 0 },
       },
       vertexShader: BACKDROP_VERTEX_SHADER,
@@ -267,7 +318,6 @@ export class EnvironmentDirector {
     this.particlePoints.renderOrder = 0;
     this.root.add(this.particlePoints);
 
-    // Optional Gate 1 calibration geometry (hidden by default in Gate 2).
     this.ringMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#d8b68c'),
       roughness: 0.34,
@@ -285,7 +335,7 @@ export class EnvironmentDirector {
     this.sculptureGroup.visible = false;
     this.root.add(this.sculptureGroup);
 
-    this.hemiLight = new THREE.HemisphereLight('#f2dcc3', '#1c0b24', 0.85);
+    this.hemiLight = new THREE.HemisphereLight('#f2dcc3', '#1c0b24', 0.9);
     this.keyLight = new THREE.DirectionalLight('#ffe4c4', 1.25);
     this.keyLight.position.set(3.8, 4.4, 3.6);
     this.root.add(this.hemiLight, this.keyLight);
@@ -293,6 +343,10 @@ export class EnvironmentDirector {
 
   public getRoot(): THREE.Group {
     return this.root;
+  }
+
+  public getLightingSnapshot(): EnvironmentLightingSnapshot {
+    return this.lightingSnapshot;
   }
 
   public applyQualityConfig(config: QualityPresetConfig): void {
@@ -318,11 +372,17 @@ export class EnvironmentDirector {
     const p = clamp01(input.visualProgress);
     const motionScale = input.reducedMotion ? 0.14 : 1.0;
 
-    this.computeBlendedPalette(input);
+    this.computeBlendedWorlds(input);
 
-    // Calm backdrop glow slightly during sharp resting portraits; heighten during vortex.
-    const haloIntensity = 0.88 - input.restingCalmness * 0.36 + input.vortexEnergy * 0.34;
-    const ambientEnergy = clamp01(0.32 + input.vortexEnergy * 0.68 - input.restingCalmness * 0.14);
+    const haloIntensity =
+      0.84 -
+      input.restingCalmness * 0.35 +
+      input.envWeights.bloom * 0.32 +
+      input.envWeights.celestial * 0.25 +
+      input.vortexEnergy * 0.24;
+    const ambientEnergy = clamp01(
+      0.30 + input.vortexEnergy * 0.70 - input.restingCalmness * 0.16,
+    );
 
     this.backdropMaterial.uniforms.uZenithColor.value.copy(this.tmpZenith);
     this.backdropMaterial.uniforms.uHorizonColor.value.copy(this.tmpHorizon);
@@ -331,6 +391,7 @@ export class EnvironmentDirector {
     this.backdropMaterial.uniforms.uProgress.value = p;
     this.backdropMaterial.uniforms.uMotionScale.value = motionScale;
     this.backdropMaterial.uniforms.uHaloIntensity.value = haloIntensity;
+    this.backdropMaterial.uniforms.uCelestialShift.value = input.celestialShift;
     this.backdropMaterial.uniforms.uTapStrength.value = input.disturbanceEnvelope;
 
     this.particleMaterial.uniforms.uTime.value = input.elapsedSeconds;
@@ -342,7 +403,21 @@ export class EnvironmentDirector {
     this.particleMaterial.uniforms.uDensity.value = input.tuning.atmosphericDensity;
     this.particleMaterial.uniforms.uTapStrength.value = input.disturbanceEnvelope;
     this.particleMaterial.uniforms.uTapWorldPos.value.copy(input.tapWorldPos);
-    this.particleMaterial.uniforms.uAccentColor.value.copy(this.blendedAcc);
+    this.particleMaterial.uniforms.uAccentColor.value.copy(this.tmpAccDust);
+    this.particleMaterial.uniforms.uBlushColor.value.copy(this.tmpBlushDust);
+
+    const cel = input.celestialShift;
+    this.lightingSnapshot.keyDir
+      .set(0.55 - cel * 0.35, 0.82 - cel * 0.1, 0.45 + cel * 0.25)
+      .normalize();
+    this.lightingSnapshot.keyColor.copy(this.warmKeyCol).lerp(this.celKeyCol, cel);
+    this.lightingSnapshot.keyIntensity =
+      1.05 + input.envWeights.bloom * 0.18 - input.restingCalmness * 0.12;
+    this.lightingSnapshot.rimColor.copy(this.roseRimCol).lerp(this.celRimCol, cel);
+
+    this.keyLight.color.copy(this.lightingSnapshot.keyColor);
+    this.keyLight.intensity = this.lightingSnapshot.keyIntensity;
+    this.keyLight.position.copy(this.lightingSnapshot.keyDir).multiplyScalar(5.5);
 
     this.sculptureGroup.visible = input.tuning.showCalibrationCore;
     if (input.tuning.showCalibrationCore) {
@@ -371,59 +446,118 @@ export class EnvironmentDirector {
     this.root.clear();
   }
 
-  private computeBlendedPalette(input: EnvironmentUpdateInput): void {
+  private computeBlendedWorlds(input: EnvironmentUpdateInput): void {
     const mode = input.tuning.paletteMode;
+    const w = input.envWeights;
 
     if (mode === 'midnight-plum') {
-      this.blendedDom.set('#220f2c');
-      this.blendedAcc.set('#dfb98c');
-    } else if (mode === 'warm-champagne') {
-      this.blendedDom.set('#331c2c');
-      this.blendedAcc.set('#edd0aa');
-    } else if (mode === 'custom') {
-      this.blendedDom.set(input.tuning.customDominantHex);
-      this.blendedAcc.set(input.tuning.customAccentHex);
-    } else {
-      // Photo-adaptive linear interpolation blended softly with midnight plum base.
-      this.colA.set(input.paletteA.dominantHex);
-      this.colB.set(input.paletteB.dominantHex);
-      this.colC.set(input.paletteC.dominantHex);
-
-      this.blendedDom.setRGB(
-        this.colA.r * input.slotWeightA +
-          this.colB.r * input.slotWeightB +
-          this.colC.r * input.slotWeightC,
-        this.colA.g * input.slotWeightA +
-          this.colB.g * input.slotWeightB +
-          this.colC.g * input.slotWeightC,
-        this.colA.b * input.slotWeightA +
-          this.colB.b * input.slotWeightB +
-          this.colC.b * input.slotWeightC,
-      );
-      // Keep base grounded in our midnight plum identity.
-      this.blendedDom.lerp(this.plumBase, 0.34);
-
-      this.colA.set(input.paletteA.accentHex);
-      this.colB.set(input.paletteB.accentHex);
-      this.colC.set(input.paletteC.accentHex);
-
-      this.blendedAcc.setRGB(
-        this.colA.r * input.slotWeightA +
-          this.colB.r * input.slotWeightB +
-          this.colC.r * input.slotWeightC,
-        this.colA.g * input.slotWeightA +
-          this.colB.g * input.slotWeightB +
-          this.colC.g * input.slotWeightC,
-        this.colA.b * input.slotWeightA +
-          this.colB.b * input.slotWeightB +
-          this.colC.b * input.slotWeightC,
-      );
-      this.blendedAcc.lerp(this.champagneBase, 0.25);
+      this.tmpZenith.set('#09040f');
+      this.tmpHorizon.set('#1f0d2b');
+      this.tmpGlow.set('#6a3958');
+      this.tmpAccDust.set('#e0bd90');
+      this.tmpBlushDust.set('#c48496');
+      return;
+    }
+    if (mode === 'warm-champagne') {
+      this.tmpZenith.set('#1c0d18');
+      this.tmpHorizon.set('#381b2c');
+      this.tmpGlow.set('#caa078');
+      this.tmpAccDust.set('#f2d6af');
+      this.tmpBlushDust.set('#d99aa8');
+      return;
+    }
+    if (mode === 'custom') {
+      this.blendedPhotoDom.set(input.tuning.customDominantHex);
+      this.blendedPhotoAcc.set(input.tuning.customAccentHex);
+      this.tmpZenith.copy(this.blendedPhotoDom).lerp(this.plumVoid, 0.58);
+      this.tmpHorizon.copy(this.blendedPhotoDom).lerp(this.plumBase, 0.25);
+      this.tmpGlow.copy(this.blendedPhotoDom).lerp(this.blendedPhotoAcc, 0.45);
+      this.tmpAccDust.copy(this.blendedPhotoAcc);
+      this.tmpBlushDust.set('#c28294');
+      return;
     }
 
-    this.tmpZenith.copy(this.blendedDom).lerp(this.plumVoid, 0.62);
-    this.tmpHorizon.copy(this.blendedDom).lerp(this.plumBase, 0.25);
-    this.tmpGlow.copy(this.blendedDom).lerp(this.blendedAcc, 0.42);
+    this.colA.set(input.paletteA.dominantHex);
+    this.colB.set(input.paletteB.dominantHex);
+    this.blendedPhotoDom.setRGB(
+      this.colA.r * input.slotWeightA + this.colB.r * input.slotWeightB,
+      this.colA.g * input.slotWeightA + this.colB.g * input.slotWeightB,
+      this.colA.b * input.slotWeightA + this.colB.b * input.slotWeightB,
+    );
+    this.blendedPhotoDom.lerp(this.plumBase, 0.36);
+
+    this.colA.set(input.paletteA.accentHex);
+    this.colB.set(input.paletteB.accentHex);
+    this.blendedPhotoAcc.setRGB(
+      this.colA.r * input.slotWeightA + this.colB.r * input.slotWeightB,
+      this.colA.g * input.slotWeightA + this.colB.g * input.slotWeightB,
+      this.colA.b * input.slotWeightA + this.colB.b * input.slotWeightB,
+    );
+    this.blendedPhotoAcc.lerp(this.champagneBase, 0.25);
+
+    const stillZen = this.colA.copy(this.blendedPhotoDom).lerp(this.plumVoid, 0.6);
+    const stillHor = this.colB.copy(this.blendedPhotoDom).lerp(this.plumBase, 0.24);
+
+    this.tmpZenith.setRGB(
+      this.midnightZen.r * w.midnight +
+        this.bloomZen.r * w.bloom +
+        this.petalsZen.r * w.petals +
+        this.celZen.r * w.celestial +
+        stillZen.r * w.photoStillness,
+      this.midnightZen.g * w.midnight +
+        this.bloomZen.g * w.bloom +
+        this.petalsZen.g * w.petals +
+        this.celZen.g * w.celestial +
+        stillZen.g * w.photoStillness,
+      this.midnightZen.b * w.midnight +
+        this.bloomZen.b * w.bloom +
+        this.petalsZen.b * w.petals +
+        this.celZen.b * w.celestial +
+        stillZen.b * w.photoStillness,
+    );
+
+    this.tmpHorizon.setRGB(
+      this.midnightHor.r * w.midnight +
+        this.bloomHor.r * w.bloom +
+        this.petalsHor.r * w.petals +
+        this.celHor.r * w.celestial +
+        stillHor.r * w.photoStillness,
+      this.midnightHor.g * w.midnight +
+        this.bloomHor.g * w.bloom +
+        this.petalsHor.g * w.petals +
+        this.celHor.g * w.celestial +
+        stillHor.g * w.photoStillness,
+      this.midnightHor.b * w.midnight +
+        this.bloomHor.b * w.bloom +
+        this.petalsHor.b * w.petals +
+        this.celHor.b * w.celestial +
+        stillHor.b * w.photoStillness,
+    );
+
+    this.colA.copy(this.blendedPhotoDom).lerp(this.blendedPhotoAcc, 0.42);
+    this.tmpGlow.setRGB(
+      this.midnightGlow.r * w.midnight +
+        this.bloomGlow.r * w.bloom +
+        this.petalsGlow.r * w.petals +
+        this.celGlow.r * w.celestial +
+        this.colA.r * w.photoStillness,
+      this.midnightGlow.g * w.midnight +
+        this.bloomGlow.g * w.bloom +
+        this.petalsGlow.g * w.petals +
+        this.celGlow.g * w.celestial +
+        this.colA.g * w.photoStillness,
+      this.midnightGlow.b * w.midnight +
+        this.bloomGlow.b * w.bloom +
+        this.petalsGlow.b * w.petals +
+        this.celGlow.b * w.celestial +
+        this.colA.b * w.photoStillness,
+    );
+
+    this.tmpAccDust.copy(this.blendedPhotoAcc).lerp(this.celGlow, w.celestial * 0.85);
+    this.tmpBlushDust
+      .set('#c48496')
+      .lerp(this.petalsGlow, w.petals * 0.65)
+      .lerp(this.celGlow, w.celestial * 0.7);
   }
 
   private buildAmbientParticleGeometry(count: number): THREE.BufferGeometry {
@@ -446,31 +580,31 @@ export class EnvironmentDirector {
       let spreadY: number;
       let baseSize: number;
 
-      if (roll < 0.42) {
+      if (roll < 0.45) {
         layer = 0;
         zMin = -13.0;
         zMax = -5.0;
         spreadX = 11.5;
         spreadY = 7.8;
-        baseSize = 1.8 + rand() * 1.8;
-      } else if (roll < 0.85) {
+        baseSize = 1.6 + rand() * 1.4;
+      } else if (roll < 0.88) {
         layer = 1;
         zMin = -4.5;
         zMax = 1.8;
         spreadX = 6.8;
         spreadY = 5.0;
-        baseSize = 2.2 + rand() * 2.4;
+        baseSize = 1.9 + rand() * 1.9;
       } else {
         layer = 2;
         zMin = 2.1;
-        zMax = 4.2;
-        spreadX = 4.8;
-        spreadY = 3.5;
-        baseSize = 3.6 + rand() * 3.2;
+        zMax = 4.0;
+        spreadX = 4.6;
+        spreadY = 3.4;
+        baseSize = 2.6 + rand() * 2.2;
       }
 
       const angle = rand() * Math.PI * 2;
-      const radial = 0.22 + Math.pow(rand(), 0.72) * 0.92;
+      const radial = 0.24 + Math.pow(rand(), 0.72) * 0.92;
       positions[i3] = Math.cos(angle) * spreadX * radial;
       positions[i3 + 1] = Math.sin(angle) * spreadY * radial;
       positions[i3 + 2] = zMin + rand() * (zMax - zMin);

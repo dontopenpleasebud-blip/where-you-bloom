@@ -55,19 +55,20 @@ export interface ChapterDefinition {
 }
 
 /**
- * Gate 2 Living Portraits timeline chapters covering ambient opening,
- * three reversible photographic reconstructions with generous resting states,
- * disintegration, 3D vortex, and continuous drift.
+ * Gate 3 Living Botanical Universe timeline chapters spanning:
+ * Photo A -> disintegration -> 3D botanical flow -> closed rosebud ->
+ * opening rose -> full bloom -> macro petal -> detached petals & vortex ->
+ * celestial particles -> Photo B reconstruction -> sharp Photo B.
  */
-export const GATE2_CHAPTERS: readonly ChapterDefinition[] = [
+export const GATE3_CHAPTERS: readonly ChapterDefinition[] = [
   {
     id: 'ambient-opening',
     index: 0,
-    label: 'Opening',
-    title: 'Midnight Drift',
-    subtitle: 'Living particles suspended in warm plum stillness.',
+    label: 'Prologue',
+    title: 'Before the First Bloom',
+    subtitle: 'Scroll gently through memory, light, and a living rose.',
     start: 0.0,
-    end: 0.08,
+    end: 0.05,
     restingProgress: 0.0,
     isTemporaryCalibration: false,
   },
@@ -75,91 +76,138 @@ export const GATE2_CHAPTERS: readonly ChapterDefinition[] = [
     id: 'photo-a-reconstruct',
     index: 1,
     label: 'I · Gathering',
-    title: 'First Light',
-    subtitle: 'Particles trace curved arcs toward the first memory.',
-    start: 0.08,
-    end: 0.21,
-    restingProgress: 0.15,
+    title: 'Threads of Gold',
+    subtitle: 'Embers align to hold a cherished moment.',
+    start: 0.05,
+    end: 0.11,
+    restingProgress: 0.08,
     isTemporaryCalibration: false,
   },
   {
     id: 'photo-a-rest',
     index: 2,
     label: 'I · Stillness',
-    title: 'Portrait One',
-    subtitle: 'Tap gently anywhere on the portrait to ripple that region back into dust.',
-    start: 0.21,
-    end: 0.34,
-    restingProgress: 0.275,
+    title: 'First Remembered Light',
+    subtitle: 'Pause here, or touch the light gently to wake a ripple.',
+    start: 0.11,
+    end: 0.22,
+    restingProgress: 0.165,
     isTemporaryCalibration: false,
   },
   {
     id: 'photo-a-disintegrate',
     index: 3,
-    label: 'I · Release',
-    title: 'Into the Current',
-    subtitle: 'Edges lift away in coherent waves as the image loosens.',
-    start: 0.34,
-    end: 0.44,
-    restingProgress: 0.39,
+    label: 'II · Release',
+    title: 'Carried on Warm Wind',
+    subtitle: 'Soft edges drift away into living currents.',
+    start: 0.22,
+    end: 0.32,
+    restingProgress: 0.27,
     isTemporaryCalibration: false,
   },
   {
-    id: 'vortex',
+    id: 'botanical-formation',
     index: 4,
-    label: 'II · Vortex',
-    title: 'Three-Dimensional Swirl',
-    subtitle: 'A living helix carrying color across spatial depth.',
-    start: 0.44,
-    end: 0.58,
-    restingProgress: 0.51,
+    label: 'III · Seed',
+    title: 'Invisible Curves Gather',
+    subtitle: 'Light folds slowly along concentric botanical whorls.',
+    start: 0.32,
+    end: 0.43,
+    restingProgress: 0.38,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'closed-rosebud',
+    index: 5,
+    label: 'III · Bud',
+    title: 'Crimson Kept Quiet',
+    subtitle: 'Held close within emerald sepals before waking.',
+    start: 0.43,
+    end: 0.5,
+    restingProgress: 0.465,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'opening-rose',
+    index: 6,
+    label: 'IV · Unfolding',
+    title: 'Petals Part for Light',
+    subtitle: 'Each spiral layer breathes and turns outward.',
+    start: 0.5,
+    end: 0.6,
+    restingProgress: 0.55,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'full-bloom',
+    index: 7,
+    label: 'IV · Full Bloom',
+    title: 'Where You Bloom',
+    subtitle: 'Alive in velvet crimson, blush silk, and warm amber.',
+    start: 0.6,
+    end: 0.67,
+    restingProgress: 0.635,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'macro-petal',
+    index: 8,
+    label: 'IV · Heart',
+    title: 'Nearer to the Core',
+    subtitle: 'Veined translucence illuminated from within.',
+    start: 0.67,
+    end: 0.74,
+    restingProgress: 0.705,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'petal-vortex',
+    index: 9,
+    label: 'V · Flight',
+    title: 'Petals Into Sky',
+    subtitle: 'Released one by one into a weightless spiral.',
+    start: 0.74,
+    end: 0.83,
+    restingProgress: 0.79,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'celestial-shift',
+    index: 10,
+    label: 'VI · Celestial',
+    title: 'Sapphire Constellations',
+    subtitle: 'Petals dissolve into cool silver and distant stars.',
+    start: 0.83,
+    end: 0.9,
+    restingProgress: 0.865,
     isTemporaryCalibration: false,
   },
   {
     id: 'photo-b-reconstruct',
-    index: 5,
-    label: 'II · Gathering',
-    title: 'Second Horizon',
-    subtitle: 'Strands coalesce out of the vortex into a new aspect and tone.',
-    start: 0.58,
-    end: 0.7,
-    restingProgress: 0.64,
+    index: 11,
+    label: 'VII · Return',
+    title: 'Starlight Converging',
+    subtitle: 'Every spark returns toward another beloved frame.',
+    start: 0.9,
+    end: 0.955,
+    restingProgress: 0.928,
     isTemporaryCalibration: false,
   },
   {
     id: 'photo-b-rest',
-    index: 6,
-    label: 'II · Stillness',
-    title: 'Portrait Two',
-    subtitle: 'The surrounding atmosphere settles to frame the photograph cleanly.',
-    start: 0.7,
-    end: 0.81,
-    restingProgress: 0.755,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'blossom-drift',
-    index: 7,
-    label: 'III · Drift',
-    title: 'Luminous Stream',
-    subtitle: 'Particles rise along gentle currents toward the third arrival.',
-    start: 0.81,
-    end: 0.9,
-    restingProgress: 0.855,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'photo-c-rest',
-    index: 8,
-    label: 'III · Stillness',
-    title: 'Portrait Three',
-    subtitle: 'Scroll freely backward at any moment or replay from the beginning.',
-    start: 0.9,
+    index: 12,
+    label: 'VII · Stillness',
+    title: 'Held in the Night Sky',
+    subtitle: 'Scroll freely back or replay whenever you wish.',
+    start: 0.955,
     end: 1.0,
-    restingProgress: 0.97,
+    restingProgress: 0.98,
     isTemporaryCalibration: false,
   },
 ];
+
+/** Preserved alias so existing Gate 1/2 unit tests continue cleanly. */
+export const GATE2_CHAPTERS: readonly ChapterDefinition[] = GATE3_CHAPTERS;
 
 export type PhotoSlotId = 'A' | 'B' | 'C';
 
@@ -203,6 +251,54 @@ export interface SampledPhotoData {
   features: Float32Array;
   palette: PhotoPalette;
 }
+
+export interface BotanicalInspectionConfig {
+  petalCount: number;
+  bloomProgress: number;
+  separationProgress: number;
+  petalWidth: number;
+  curvature: number;
+  cupping: number;
+  edgeCurl: number;
+  windStrength: number;
+  baseColorHex: string;
+  midColorHex: string;
+  tipColorHex: string;
+  keyIntensity: number;
+  warmth: number;
+}
+
+export interface FlowerInspectionState {
+  enabled: boolean;
+  config: BotanicalInspectionConfig;
+  cameraDistance: number;
+  cameraAzimuthDeg: number;
+  cameraElevationDeg: number;
+  cameraTargetY: number;
+}
+
+export const DEFAULT_FLOWER_INSPECTION_STATE: FlowerInspectionState = {
+  enabled: false,
+  config: {
+    petalCount: 38,
+    bloomProgress: 0.68,
+    separationProgress: 0,
+    petalWidth: 1.0,
+    curvature: 1.0,
+    cupping: 1.0,
+    edgeCurl: 1.0,
+    windStrength: 1.0,
+    baseColorHex: '#420d1d',
+    midColorHex: '#b32046',
+    tipColorHex: '#f09bb0',
+    keyIntensity: 1.1,
+    warmth: 0.6,
+  },
+  cameraDistance: 3.45,
+  cameraAzimuthDeg: 26,
+  cameraElevationDeg: 24,
+  cameraTargetY: 0.14,
+};
 
 export interface Gate2TuningParams {
   particleSize: number;
@@ -334,6 +430,8 @@ export interface EngineDiagnosticsSnapshot {
   sharpPhotoOpacity: number;
   isAutoPlaying: boolean;
   tuning: Gate2TuningParams;
+  flowerInspection: FlowerInspectionState;
+  flowerStats: { petalCount: number; vertexCount: number };
   drawCalls: number;
   triangles: number;
   points: number;

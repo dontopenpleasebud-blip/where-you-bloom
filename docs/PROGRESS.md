@@ -137,6 +137,47 @@
 - **User approval:** technical foundation accepted (final visual refinement & physical mobile validation deferred to Gate 3)
 - **Next gate (do not start without approval):** Gate 3 — Living Botanical Universe (`prompts/03_LIVING_FLOWER.md`) — authorized
 
+## Gate 3A — Isolated procedural living rose (internal visual milestone passed)
+- **Date & baseline reference:** 2026-12-12; built on Gate 2 technical baseline `f81af0c`.
+- **Scope & files added/updated:**
+  - `docs/CINEMATIC_REFERENCE.md`: documented AWGCOR Bloom quality benchmark principles and 5 original atmospheric worlds (`Midnight Awakening`, `Botanical Bloom`, `Floating Petals`, `Celestial Transformation`, `Photographic Stillness`).
+  - `src/engine/botanical/PetalGeometry.ts`, `src/engine/botanical/PetalMaterial.ts`, `src/engine/botanical/FlowerEngine.ts`: parametric `24×26` instanced rose petal surface (`38` default golden-angle spiraled petals, 1 instanced draw call), GPU vertex deformation with finite-difference surface normals (`evalPetalWorld`), obovate dome silhouette with concentric closed-bud cupping, ruby-velvet interior bounce + backlit subsurface scattering + irregular soft veining, curved stem (`TubeGeometry`), calyx cup (`LatheGeometry`), 5 articulated `YXZ` sepals clasping closed bud and parting on open, 3 curved leaves, and staggered petal detachment trajectory.
+  - `src/engine/types.ts`, `src/engine/CameraDirector.ts`, `src/engine/RenderEngine.ts`, `src/components/DevDiagnosticsPanel.tsx`, `src/components/NarrativeOverlay.tsx`, `src/App.tsx`: added isolated inspection mode (`?inspect=flower` and drawer toggle) with camera presets (`Front`, `Side`, `Top`, `3/4`, `Macro`) and botanical sliders (bloom, separation, petal count, width, curvature, cupping, edge curl, wind, camera distance/angle, base/mid/tip colors).
+- **Internal visual & performance checks (`http://localhost:5173/?inspect=flower`, Playwright Chromium):**
+  - Inspected `v6-3a-01-closed-bud.png`, `v5-3a-02-partial-bloom.png`, `v5-3a-03-full-bloom.png`, `v5-3a-04-macro-petal.png`, `v6-3a-05-detached-petals.png`, `v5-3a-06-side-profile.png`, `v5-3a-07-top-view.png`, and `v5-3a-08-mobile-bloom.png` (`390×844`): verified smooth teardrop closed rosebud embraced by green sepals, organic rounded chalice unfolding, rich deep-crimson interior depth, clean spiral top view, macro edge translucency, bounded floating petal arc, and zero lens-blocking artifacts.
+  - Telemetry (`380×844` mobile / `DPR 1.00`, 38 petals): `14` draw calls, `49,868` tris, `16.6 ms` median / `17.2 ms` P95 (~`60 fps`), `1` active rAF loop, `0` console errors, `0` shader/page errors.
+- **Status:** Internal visual review passed; cleared to integrate into Gate 3B continuous sequence.
+
+## Gate 3B — Living Botanical Universe (awaiting user review)
+- **Date & rollback reference:** 2026-12-12; built cleanly on Gate 2 technical baseline `f81af0c` (`gate-2-particles: working living portrait foundation`). Repository remains unpublished locally.
+- **Scope & files added/updated:**
+  - Botanical modules (`src/engine/botanical/`): added `FlowerFormationSampler.ts` (deterministic low-discrepancy closed-bud & detached-petal surface targets) and `BotanicalChoreography.ts` (synchronized piecewise `smoothstep` curves across all 13 beats & 5 atmospheric worlds); updated `FlowerEngine.ts` with `lighting` & `scale` sync from `EnvironmentDirector`.
+  - Core graphics & interaction (`src/engine/`): updated `types.ts` (`GATE3_CHAPTERS` 13 beats + `GATE2_CHAPTERS` compat alias), `ParticleEngine.ts` (`aTargetFlower`, `aTargetCelestial`, `aColorFlower`, narrow-viewport vortex scaling `uNarrowScale`, sparse constellation/pollen alpha gating, spiral convergence without straight rays), `EnvironmentDirector.ts` (continuous 5-world blending across `Midnight Awakening`, `Botanical Bloom`, `Floating Petals`, `Celestial Transformation`, and `Photographic Stillness` + exposed `getLightingSnapshot()`), `CameraDirector.ts` (spherical 3/4 rose, elevated core macro, vortex travel, distortion-free photo plateaus), and `RenderEngine.ts` (single rAF integration + clean Gate 3A `?inspect=flower` isolation).
+  - Editorial shell (`src/components/`, root): upgraded `NarrativeOverlay.tsx` & `src/index.css` with large fluid serif display headings (`clamp(1.65rem, 4.3vw, 3.1rem)`), italic accents, scroll-synchronized `clip-path`/translate reveals (static under `prefers-reduced-motion`), unobstructed corners, mobile `.dev-drawer` top-clearance fix, updated `DevDiagnosticsPanel.tsx` (`Rose petals / verts` readout), and `index.html`.
+  - Unit tests (`src/engine/__tests__/`): added `FlowerGeometry.test.ts`, `FlowerFormationSampler.test.ts`, `BotanicalChoreography.test.ts`; updated `TimelineDirector.test.ts`.
+  - Documentation (`docs/`): created `BOTANICAL_ENGINE.md` & `CINEMATIC_REFERENCE.md`; updated `MASTER_CHECKLIST.md`, `TECHNICAL_ARCHITECTURE.md`, `STORYBOARD_TRANSITIONS.md`, `PHOTO_EXPERIENCE.md`, `ATMOSPHERE_VISUAL_STANDARDS.md`, and `PROGRESS.md`.
+- **Commands & actual results (final verification after last edit):**
+  - `npm test` (`node --test src/engine/__tests__/*.test.ts`) → **passed (`31/31` tests across `9` suites, `0` failures, `~1284 ms`)**.
+  - `npm run lint` (`eslint .`) → **passed (exit code `0`, `0` errors/warnings)**.
+  - `npm run build` (`tsc -b && vite build`) → **passed (`41` modules, `dist/assets/index-KWvXfB0w.js` `920.46 kB` / gzip `246.54 kB`, built in `895 ms`)**.
+- **Browser console / shader status (`http://localhost:5174/`, Playwright Chromium `chromium-1248`, WebGL 2 D3D11 ANGLE):**
+  - **0 console errors, 0 console warnings, 0 page errors** across full scroll, reverse scroll, tap disturbances, responsive resize sweeps, and `WEBGL_lose_context` (`lostFallbackVisible: true`, `restoredCanvasPresent: true`).
+  - Reverse scroll verification (`0.982 → 0.55`) restored `"Petals Part for Light"` identically with zero duplicated loops (`activeLoopCount: 1`).
+- **Screenshots & continuous recording (synthetic non-private data only):**
+  - Directory: `C:\Users\BHARGAV\.gemini\antigravity\brain\c4ecc31e-15d9-484c-b5d8-6c5a459b494c\scratch\gate3b\`
+  - Stage captures (`1440×900`): `00-midnight-opening.png`, `01-sharp-photo-a.png`, `02-photo-a-disintegration.png`, `03-botanical-particle-formation.png`, `04-closed-rosebud.png`, `05-partial-rose-bloom.png`, `06-full-rose-bloom.png`, `07-macro-petal.png`, `08-petal-separation.png`, `09-botanical-vortex.png`, `10-celestial-transformation.png`, `11-photo-b-reconstruction.png`, `12-sharp-photo-b.png`, `13-tap-photo-a.png`, `14-tap-rose.png`.
+  - Responsive checks (`overflowX: false` on all 5): `vp-360x800-bloom.png`, `vp-390x844-vortex.png`, `vp-430x932-celestial.png`, `vp-768x1024-bud.png`, `vp-844x390-landscape-bloom.png`.
+  - Continuous screen recording: `gate3b-forward-reverse.webm` (`9,150,354` bytes, continuous forward & reverse progression).
+- **Device / DPR / draw calls / frame-time measurements (`1440×900 @ DPR 1.00`, `38` petals / `26,074` vertices):**
+  - During `recordVideo` VP8 software encoding contention (`task-770`): settled mostly at `conservative` (`16,000 + 900`) at **`16.7 ms` median / `17.0–17.9 ms` P95 (~`60 fps`)** on `Opening Rose Bloom`, `Full Rose Bloom`, `Macro Petal` (`15` draw calls, `49,868` tris), and `Sharp Photo B Rest` (`4` draw calls, `1,218` tris); one transient `100.0 ms` frame spike occurred during preset switch in `Petal Vortex` / `Celestial Transformation` before `QualityManager` cleanly compensated.
+  - Prior steady-state measurement (`task-743` & `task-683` with `refined` `64,000 + 1,800` graduated): **`16.6–16.7 ms` median / `16.8–17.2 ms` P95 (~`60 fps`)** across `Full Rose Bloom` (`15` draw calls), `Macro Petal` (`15` draw calls), `Petal Vortex` (`4–24` draw calls), `Celestial` (`3` draw calls), and `Sharp Photo B` (`4` draw calls).
+- **Untested items, known tradeoffs & Gate 4 recommendations:**
+  - **Physical smartphone testing** (real mobile GPU throughput, touch inertia feel on iOS/Android, physical `2–3×` DPR, and manual localhost testing with private `.local-assets/test-photos/test-01..07.jpg`) remains **unverified** and pending user manual test.
+  - Petal-to-celestial emission uses static VRAM detached-petal surface targets (`sep=0.62, bloom=0.96`) rather than per-frame GPU petal instance transforms into particles (saves CPU/GPU bandwidth for 60 FPS on Radeon 610M while yielding smooth visual overlap).
+  - Recommended Gate 4 work: wire multi-photo 3D gallery & photographic mosaic tiles onto the proven particle/botanical pipeline using this unified master choreography.
+- **User approval:** accepted as technical foundation for further development (independent user visual approval & physical smartphone validation remain pending)
+- **Next gate (do not start without approval):** Gate 4 — The Photographic Universe (`prompts/04_MOSAIC.md`) — authorized
+
 ## Required checkpoint entry template
 - Gate, date and commit / rollback reference:
 - Scope and files changed:

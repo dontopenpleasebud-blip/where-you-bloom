@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import { AssetManager, type PhotoLoadResult } from './AssetManager.ts';
+import { evaluateBotanicalChoreography } from './botanical/BotanicalChoreography.ts';
+import { FlowerEngine } from './botanical/FlowerEngine.ts';
+import {
+  sampleFlowerTargets,
+  type SampledFlowerTargets,
+} from './botanical/FlowerFormationSampler.ts';
 import { CameraDirector } from './CameraDirector.ts';
 import { EnvironmentDirector } from './EnvironmentDirector.ts';
 import { InteractionManager } from './InteractionManager.ts';
 import { ParticleEngine } from './ParticleEngine.ts';
 import { PhotoSurface } from './PhotoSurface.ts';
 import { QualityManager } from './QualityManager.ts';
-import { evaluateGate2Choreography } from './TimelineChoreography.ts';
 import { TimelineDirector } from './TimelineDirector.ts';
 import {
+  DEFAULT_FLOWER_INSPECTION_STATE,
   DEFAULT_GATE2_TUNING,
   type EngineDiagnosticsSnapshot,
+  type FlowerInspectionState,
   type Gate2TuningParams,
   type GestureDecision,
   type PhotoMetadata,
@@ -45,13 +52,19 @@ export class RenderEngine {
   private environment: EnvironmentDirector | null = null;
   private particleEngine: ParticleEngine | null = null;
   private photoSurface: PhotoSurface | null = null;
+  private flowerEngine: FlowerEngine | null = null;
   private interaction: InteractionManager | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
 
   private activeSlotIndices: [number, number, number] = [0, 1, 2];
   private sampledSlots: [SampledPhotoData, SampledPhotoData, SampledPhotoData] | null = null;
+  private sampledFlowerTargets: SampledFlowerTargets | null = null;
   private tuning: Gate2TuningParams = { ...DEFAULT_GATE2_TUNING };
+  private flowerInspection: FlowerInspectionState = {
+    ...DEFAULT_FLOWER_INSPECTION_STATE,
+    config: { ...DEFAULT_FLOWER_INSPECTION_STATE.config },
+  };
 
   private readonly tapWorldPos = new THREE.Vector3(0, 0, 0);
   private lastAppliedTapSequence = 0;
@@ -217,6 +230,17 @@ export class RenderEngine {
     this.emitSnapshotNow();
   }
 
+  public updateFlowerInspection(patch: Partial<FlowerInspectionState>): void {
+    this.flowerInspection = {
+      ...this.flowerInspection,
+      ...patch,
+      config: patch.config
+        ? { ...this.flowerInspection.config, ...patch.config }
+        : this.flowerInspection.config,
+    };
+    this.emitSnapshotNow();
+  }
+
   public setAutoPlaying(enabled: boolean): void {
     if (this.timeline.isReducedMotion() && enabled) {
       return;
@@ -277,7 +301,7 @@ export class RenderEngine {
 
   public getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot {
     const info = this.renderer?.info;
-    const choreography = evaluateGate2Choreography(this.timeline.getVisualProgress());
+    const choreography = evaluateBotanicalChoreography(this.timeline.getVisualProgress());
 
     return {
       webglStatus: this.webglStatus,
@@ -305,6 +329,13 @@ export class RenderEngine {
       sharpPhotoOpacity: choreography.sharpPhotoOpacity,
       isAutoPlaying: this.isAutoPlaying,
       tuning: { ...this.tuning },
+      flowerInspection: {
+        ...this.flowerInspection,
+        config: { ...this.flowerInspection.config },
+      },
+      flowerStats: this.flowerEngine
+        ? this.flowerEngine.getStats()
+        : { petalCount: 0, vertexCount: 0 },
       drawCalls: info?.render.calls ?? 0,
       triangles: info?.render.triangles ?? 0,
       points: info?.render.points ?? 0,
@@ -463,11 +494,19 @@ export class RenderEngine {
     this.environment = new EnvironmentDirector(presetConfig);
     this.scene.add(this.environment.getRoot());
 
+    this.flowerEngine = new FlowerEngine(this.flowerInspection.config.petalCount);
+    this.flowerEngine.getRoot().visible = false;
+    this.scene.add(this.flowerEngine.getRoot());
+
     this.sampledSlots = this.computeSampledSlots(presetConfig.particleCount);
+    this.sampledFlowerTargets = sampleFlowerTargets(
+      this.flowerEngine.getPetalConfigs(),
+      presetConfig.particleCount,
+    );
     this.particleEngine = new ParticleEngine(
       this.sampledSlots[0],
       this.sampledSlots[1],
-      this.sampledSlots[2],
+      this.sampledFlowerTargets,
     );
     this.scene.add(this.particleEngine.getObject());
 
@@ -477,6 +516,9 @@ export class RenderEngine {
 
   private disposeSceneObjects(): void {
     if (this.scene) {
+      if (this.flowerEngine) {
+        this.scene.remove(this.flowerEngine.getRoot());
+      }
       if (this.photoSurface) {
         this.scene.remove(this.photoSurface.getObject());
       }
@@ -487,6 +529,9 @@ export class RenderEngine {
         this.scene.remove(this.environment.getRoot());
       }
     }
+
+    this.flowerEngine?.dispose();
+    this.flowerEngine = null;
 
     this.photoSurface?.dispose();
     this.photoSurface = null;
@@ -511,11 +556,19 @@ export class RenderEngine {
   private rebuildSampledTargets(): void {
     const count = this.quality.getPresetConfig().particleCount;
     this.sampledSlots = this.computeSampledSlots(count);
-    this.particleEngine?.setTargets(
-      this.sampledSlots[0],
-      this.sampledSlots[1],
-      this.sampledSlots[2],
-    );
+    if (this.flowerEngine) {
+      this.sampledFlowerTargets = sampleFlowerTargets(
+        this.flowerEngine.getPetalConfigs(),
+        count,
+      );
+    }
+    if (this.particleEngine && this.sampledFlowerTargets) {
+      this.particleEngine.setTargets(
+        this.sampledSlots[0],
+        this.sampledSlots[1],
+        this.sampledFlowerTargets,
+      );
+    }
   }
 
   private applyActiveQualityChanges(): void {
@@ -637,7 +690,7 @@ export class RenderEngine {
       this.sampledSlots
     ) {
       const timelineState = this.timeline.update(dtSeconds);
-      const choreography = evaluateGate2Choreography(timelineState.visualProgress);
+      const choreography = evaluateBotanicalChoreography(timelineState.visualProgress);
 
       const presetChanged = this.quality.recordFrameTime(rawDtMs, nowMs);
       if (presetChanged) {
@@ -646,7 +699,7 @@ export class RenderEngine {
       if (this.pendingQualityRebuild) {
         const isSafeWindow =
           choreography.sharpPhotoOpacity > 0.85 ||
-          timelineState.visualProgress < 0.04 ||
+          timelineState.visualProgress < 0.03 ||
           this.quality.getSnapshot().p95FrameTimeMs > 36;
         if (isSafeWindow) {
           this.pendingQualityRebuild = false;
@@ -674,88 +727,167 @@ export class RenderEngine {
         );
       }
 
-      const [slotA, slotB, slotC] = this.sampledSlots;
-      const blendedPlaneW =
-        slotA.planeWidth * choreography.slotWeightA +
-        slotB.planeWidth * choreography.slotWeightB +
-        slotC.planeWidth * choreography.slotWeightC;
-      const blendedPlaneH =
-        slotA.planeHeight * choreography.slotWeightA +
-        slotB.planeHeight * choreography.slotWeightB +
-        slotC.planeHeight * choreography.slotWeightC;
-
-      this.cameraDirector.update({
-        visualProgress: timelineState.visualProgress,
-        elapsedSeconds: this.elapsedSeconds,
-        hoverX: hover.x,
-        hoverY: hover.y,
-        reducedMotion: timelineState.reducedMotion,
-        planeWidth: blendedPlaneW,
-        planeHeight: blendedPlaneH,
-        vortexEnergy: choreography.vortexEnergy,
-        restingCalmness: choreography.restingCalmness,
-      });
-
+      const [slotA, slotB] = this.sampledSlots;
       const dpr = this.quality.getEffectiveDpr();
+      const aspect = this.viewportWidth / Math.max(1, this.viewportHeight);
 
-      this.environment.update({
-        visualProgress: timelineState.visualProgress,
-        elapsedSeconds: this.elapsedSeconds,
-        pixelRatio: dpr,
-        reducedMotion: timelineState.reducedMotion,
-        disturbanceEnvelope,
-        tapWorldPos: this.tapWorldPos,
-        vortexEnergy: choreography.vortexEnergy,
-        restingCalmness: choreography.restingCalmness,
-        slotWeightA: choreography.slotWeightA,
-        slotWeightB: choreography.slotWeightB,
-        slotWeightC: choreography.slotWeightC,
-        paletteA: slotA.palette,
-        paletteB: slotB.palette,
-        paletteC: slotC.palette,
-        tuning: this.tuning,
-      });
+      if (this.flowerInspection.enabled && this.flowerEngine) {
+        // Isolated Gate 3A Botanical Inspection Mode
+        this.particleEngine.getObject().visible = false;
+        this.photoSurface.getObject().visible = false;
 
-      this.particleEngine.update({
-        visualProgress: timelineState.visualProgress,
-        elapsedSeconds: this.elapsedSeconds,
-        pixelRatio: dpr,
-        reducedMotion: timelineState.reducedMotion,
-        sharpOpacity: choreography.sharpPhotoOpacity,
-        tapWorldPos: this.tapWorldPos,
-        disturbanceEnvelope,
-        tuning: this.tuning,
-      });
+        this.cameraDirector.updateInspectionOrbit({
+          distance: this.flowerInspection.cameraDistance,
+          azimuthDeg: this.flowerInspection.cameraAzimuthDeg,
+          elevationDeg: this.flowerInspection.cameraElevationDeg,
+          targetY: this.flowerInspection.cameraTargetY,
+          hoverX: hover.x,
+          hoverY: hover.y,
+          reducedMotion: timelineState.reducedMotion,
+        });
 
-      const activeSlotIndex =
-        choreography.activeSharpSlot === 'A'
-          ? this.activeSlotIndices[0]
-          : choreography.activeSharpSlot === 'B'
-            ? this.activeSlotIndices[1]
-            : choreography.activeSharpSlot === 'C'
-              ? this.activeSlotIndices[2]
+        this.environment.update({
+          visualProgress: 0.58,
+          elapsedSeconds: this.elapsedSeconds,
+          pixelRatio: dpr,
+          reducedMotion: timelineState.reducedMotion,
+          disturbanceEnvelope,
+          tapWorldPos: this.tapWorldPos,
+          vortexEnergy: 0.25,
+          restingCalmness: 0.25,
+          celestialShift: 0,
+          envWeights: {
+            midnight: 0.15,
+            bloom: 0.85,
+            petals: 0,
+            celestial: 0,
+            photoStillness: 0,
+          },
+          slotWeightA: 1,
+          slotWeightB: 0,
+          paletteA: {
+            dominantHex: '#2c1124',
+            accentHex: '#e6b8b0',
+            warmth: this.flowerInspection.config.warmth,
+            meanLuminance: 0.35,
+            meanSaturation: 0.45,
+          },
+          paletteB: slotB.palette,
+          tuning: { ...this.tuning, paletteMode: 'photo-adaptive', showCalibrationCore: false },
+        });
+
+        this.flowerEngine.update({
+          config: this.flowerInspection.config,
+          elapsedSeconds: this.elapsedSeconds,
+          reducedMotion: timelineState.reducedMotion,
+          opacity: 1.0,
+          celestialShift: 0.0,
+          tapStrength: disturbanceEnvelope,
+          tapWorldPos: this.tapWorldPos,
+        });
+      } else {
+        this.particleEngine.getObject().visible = true;
+
+        const blendedPlaneW =
+          slotA.planeWidth * choreography.slotWeightA +
+          slotB.planeWidth * choreography.slotWeightB;
+        const blendedPlaneH =
+          slotA.planeHeight * choreography.slotWeightA +
+          slotB.planeHeight * choreography.slotWeightB;
+
+        this.cameraDirector.update({
+          visualProgress: timelineState.visualProgress,
+          elapsedSeconds: this.elapsedSeconds,
+          hoverX: hover.x,
+          hoverY: hover.y,
+          reducedMotion: timelineState.reducedMotion,
+          planeWidth: blendedPlaneW,
+          planeHeight: blendedPlaneH,
+          vortexEnergy: choreography.vortexEnergy,
+          restingCalmness: choreography.restingCalmness,
+          flowerOpacity: choreography.flowerOpacity,
+          macroWeight: choreography.macroWeight,
+          separationProgress: choreography.separationProgress,
+          celestialShift: choreography.celestialShift,
+        });
+
+        this.environment.update({
+          visualProgress: timelineState.visualProgress,
+          elapsedSeconds: this.elapsedSeconds,
+          pixelRatio: dpr,
+          reducedMotion: timelineState.reducedMotion,
+          disturbanceEnvelope,
+          tapWorldPos: this.tapWorldPos,
+          vortexEnergy: choreography.vortexEnergy,
+          restingCalmness: choreography.restingCalmness,
+          celestialShift: choreography.celestialShift,
+          envWeights: choreography.envWeights,
+          slotWeightA: choreography.slotWeightA,
+          slotWeightB: choreography.slotWeightB,
+          paletteA: slotA.palette,
+          paletteB: slotB.palette,
+          tuning: this.tuning,
+        });
+
+        if (this.flowerEngine) {
+          this.flowerEngine.update({
+            config: {
+              ...DEFAULT_FLOWER_INSPECTION_STATE.config,
+              bloomProgress: choreography.bloomProgress,
+              separationProgress: choreography.separationProgress,
+            },
+            elapsedSeconds: this.elapsedSeconds,
+            reducedMotion: timelineState.reducedMotion,
+            opacity: choreography.flowerOpacity,
+            scale: choreography.flowerScale,
+            celestialShift: choreography.celestialShift,
+            tapStrength: disturbanceEnvelope,
+            tapWorldPos: this.tapWorldPos,
+            lighting: this.environment.getLightingSnapshot(),
+          });
+        }
+
+        this.particleEngine.update({
+          visualProgress: timelineState.visualProgress,
+          elapsedSeconds: this.elapsedSeconds,
+          pixelRatio: dpr,
+          aspect,
+          reducedMotion: timelineState.reducedMotion,
+          sharpOpacity: choreography.sharpPhotoOpacity,
+          flowerOpacity: choreography.flowerOpacity,
+          particleVisibility: choreography.particleVisibility,
+          celestialShift: choreography.celestialShift,
+          tapWorldPos: this.tapWorldPos,
+          disturbanceEnvelope,
+          tuning: this.tuning,
+        });
+
+        const activeSlotIndex =
+          choreography.activeSharpSlot === 'A'
+            ? this.activeSlotIndices[0]
+            : choreography.activeSharpSlot === 'B'
+              ? this.activeSlotIndices[1]
               : -1;
-      const activeSample =
-        choreography.activeSharpSlot === 'A'
-          ? slotA
-          : choreography.activeSharpSlot === 'B'
-            ? slotB
-            : choreography.activeSharpSlot === 'C'
-              ? slotC
+        const activeSample =
+          choreography.activeSharpSlot === 'A'
+            ? slotA
+            : choreography.activeSharpSlot === 'B'
+              ? slotB
               : null;
 
-      this.photoSurface.update({
-        texture:
-          activeSlotIndex >= 0
-            ? this.assetManager.getOrCreateTexture(activeSlotIndex)
-            : null,
-        planeWidth: activeSample?.planeWidth ?? 1,
-        planeHeight: activeSample?.planeHeight ?? 1,
-        opacity: choreography.sharpPhotoOpacity,
-        tapWorldPos: this.tapWorldPos,
-        disturbanceRadius: this.tuning.disturbanceRadius,
-        disturbanceEnvelope,
-      });
+        this.photoSurface.update({
+          texture:
+            activeSlotIndex >= 0
+              ? this.assetManager.getOrCreateTexture(activeSlotIndex)
+              : null,
+          planeWidth: activeSample?.planeWidth ?? 1,
+          planeHeight: activeSample?.planeHeight ?? 1,
+          opacity: choreography.sharpPhotoOpacity,
+          tapWorldPos: this.tapWorldPos,
+          disturbanceRadius: this.tuning.disturbanceRadius,
+          disturbanceEnvelope,
+        });
+      }
 
       this.renderer.render(this.scene, this.cameraDirector.getCamera());
 
