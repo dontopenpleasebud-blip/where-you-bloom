@@ -1,0 +1,6 @@
+# Creative vision
+Where You Bloom is a private, mobile-first, single-page real-time 3D birthday experience; AWGCOR Bloom (https://awgcor.com/work/demos/bloom) is a technical inspiration, not a design to copy. A continuous world responds to scroll, tap and deliberate gestures. The emotional center is the recipient's authentic photographs and a sincere message; no pressure to reciprocate romantic feelings.
+
+Art direction: midnight plum, ivory, blush and champagne, with photo-adaptive accents; organic botanical surfaces, subtle volumetric-looking depth, graceful camera motion. Avoid generic cards, excessive neon, emoji decoration, constant fireworks and loud transitions. Aim for contrast between spectacular transformations and quiet readable moments. One persistent canvas, accessible HTML narrative and controls. No mandatory games, microphone or audio. A clear way to skip, mute, reduce motion and replay.
+
+Use 3–5 developer-owned photos during development, then roughly 10–15 authorized recipient photos for final personalization. Do not modify faces or publish private images. Plan around a January 28, 2027 target; preserve the core portrait, flower and letter if time or performance forces scope reduction.

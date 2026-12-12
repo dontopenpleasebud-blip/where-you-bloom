@@ -1,0 +1,25 @@
+# Master roadmap — clean production restart
+Mark [x] only after the gate has been reviewed and approved by the user. Prototype feedback is carried forward, but prior experimental implementations do not count as accepted production features.
+
+- [x] 01 Creative vision — agreed direction, photo-centered story; production specifications prepared.
+- [ ] 02 Initial laboratory validation — prior prototypes inform design; archive/reference only, no production dependency.
+- [ ] 03 Interaction correction and photo clarity — production regression tests and real phone approval.
+- [ ] 04 Production graphics engine — Gate 1: persistent renderer, native scroll, lifecycle, quality fallback.
+- [ ] 05 Advanced particle engine — Gate 2: photo A/B GPU reconstruction and tap recovery (also validates 03).
+- [ ] 06 Living environment engine — Gate 2/3: adaptive palette, spatial depth, synchronized transitions.
+- [ ] 07 Living 3D flower — Gate 3: solid procedural petals, reversible bloom and organic movement.
+- [ ] 08 Continuous geometry transformations — Gate 3: photo → particles → real flower → photo.
+- [ ] 09 Interactive 3D photo universe — Gate 4: spatial memories and scoped interaction.
+- [ ] 10 Photographic mosaic — Gate 4: tiled hero image and optional zoom.
+- [ ] 11 Magical opening and hero reveal — Gate 5: cinematic introduction and hero image.
+- [ ] 12 Living enchanted garden — Gate 5: vegetation, butterflies, fireflies, water as budget permits.
+- [ ] 13 Birthday celebration — Gate 5: real cake, tap candles, fireworks.
+- [ ] 14 Personal letter and grand finale — Gate 5: message, memory tree, stars.
+- [ ] 15 Cinematic choreography — Gate 5: integrate all chapters and reverse transitions.
+- [ ] 16 Personalization — Gate 6: authorized photos and genuine messages.
+- [ ] 17 Music, sound and typography — Gate 6: licensed audio, opt-in, readable text.
+- [ ] 18 Mobile optimization — continuous, formal acceptance Gate 6.
+- [ ] 19 Complete QA — Gate 6: regression, privacy, accessibility, performance and visual inspection.
+- [ ] 20 Private deployment — Gate 7: real asset access control, no public repo, rehearsal and fallback.
+
+Gate 0 = machine and workspace preflight (before all implementation); 04 is deliberately implemented before the production validation of 03/05. Previous prototypes are optional evidence for 02. Suggested milestones: Dec 12–16 setup/engine; Dec 17–27 photo/flower/environment vertical slice; Dec 28–Jan 8 gallery/mosaic/story; Jan 9–19 personalization and integration; Jan 20–27 QA/private rehearsal. These are planning targets, not guarantees. Protect core features and cut extras if needed.
