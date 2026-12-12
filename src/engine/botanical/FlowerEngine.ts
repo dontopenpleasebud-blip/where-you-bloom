@@ -175,23 +175,23 @@ export class FlowerEngine {
     this.heartMesh.position.set(0, 0.02, 0);
     this.headGroup.add(this.heartMesh);
 
-    this.stamenGeometry = new THREE.CylinderGeometry(0.004, 0.009, 0.24, 6);
-    this.stamenGeometry.translate(0, 0.12, 0);
+    this.stamenGeometry = new THREE.CylinderGeometry(0.0025, 0.006, 0.14, 6);
+    this.stamenGeometry.translate(0, 0.06, 0);
     this.stamenMaterial = new THREE.MeshStandardMaterial({
       color: new THREE.Color('#f7dfad'),
       emissive: new THREE.Color('#d29556'),
-      emissiveIntensity: 0.78,
-      roughness: 0.32,
+      emissiveIntensity: 0.72,
+      roughness: 0.36,
     });
     const stamenCount = 24;
     this.stamenMesh = new THREE.InstancedMesh(this.stamenGeometry, this.stamenMaterial, stamenCount);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < stamenCount; i++) {
       const a = (i / stamenCount) * Math.PI * 2 + (i % 2) * 0.14;
-      const ring = i % 2 === 0 ? 0.065 : 0.105;
-      dummy.position.set(Math.cos(a) * ring, 0.01, Math.sin(a) * ring);
-      dummy.rotation.set(0, -a, 0.28 + (i % 3) * 0.11);
-      dummy.scale.setScalar(0.85 + (i % 3) * 0.14);
+      const ring = i % 2 === 0 ? 0.055 : 0.095;
+      dummy.position.set(Math.cos(a) * ring, -0.02, Math.sin(a) * ring);
+      dummy.rotation.set(0, -a, 0.42 + (i % 3) * 0.14);
+      dummy.scale.setScalar(0.82 + (i % 3) * 0.12);
       dummy.updateMatrix();
       this.stamenMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -360,11 +360,11 @@ export class FlowerEngine {
     u.uFormMorph.value = formMorph;
     u.uImprovedBotanical.value = useImproved ? 1.0 : 0.0;
     const celHeartT = smoothstep(0.6, 1.6, formMorph);
-    this.heartMaterial.color.set('#e6b788').lerp(new THREE.Color('#c8e2ff'), celHeartT);
-    this.heartMaterial.emissive.set('#6f3042').lerp(new THREE.Color('#7db4ff'), celHeartT);
-    this.heartMaterial.emissiveIntensity = 0.55 + Math.max(0, formMorph - 0.5) * 1.15;
-    this.stamenMaterial.color.set('#f7dfad').lerp(new THREE.Color('#dbeeff'), celHeartT);
-    this.stamenMaterial.emissive.set('#d29556').lerp(new THREE.Color('#86baff'), celHeartT);
+    this.heartMaterial.color.set('#e6b788').lerp(new THREE.Color('#9ec4ff'), celHeartT);
+    this.heartMaterial.emissive.set('#6f3042').lerp(new THREE.Color('#3b6cb8'), celHeartT);
+    this.heartMaterial.emissiveIntensity = 0.52 + Math.max(0, formMorph - 0.5) * 0.65;
+    this.stamenMaterial.color.set('#f7dfad').lerp(new THREE.Color('#b6d6ff'), celHeartT);
+    this.stamenMaterial.emissive.set('#d29556').lerp(new THREE.Color('#5c90eb'), celHeartT);
     this.haloMaterial.color.set('#ffb8cf').lerp(new THREE.Color('#8bc2ff'), celHeartT);
     this.haloMaterial.opacity =
       alpha * (0.20 + Math.max(0, formMorph) * 0.22) * (1 - sep * 0.8);

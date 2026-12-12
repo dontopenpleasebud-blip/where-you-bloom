@@ -262,6 +262,27 @@
 - **Untested / Pending:** Physical smartphone hardware verification using `?diagnostics=1` and user visual approval of the recovery plan before implementing Phase 1–3 fixes.
 - **User approval:** pending (recovery plan ready for review)
 
+## Critical Mobile Graphics Recovery & Cinematic Rendering Laboratory (`Q1`–`Q6`) (implemented & desktop/Chromium-verified; physical phone verification pending)
+- **Date & rollback reference:** 2026-12-12; local pre-recovery baseline commit `974bb3f` / `85a4eaf` (`git` intact, nothing auto-pushed or deployed to Vercel).
+- **Vercel / Production Inspection (`Q1`):** Checked `https://where-you-bloom.vercel.app/` (`HTTP 200`, served `/assets/index-Dyg05lno.js` vs current local build `index-DeHIqa_Q.js`). Verified `git ls-files src/assets .local-assets` is empty (`0` photos committed cleanly while Vite `import.meta.glob` bundles `image01..07.jpg` locally when explicitly configured).
+- **Summary of Q1–Q6 Code & Visual Recovery:**
+  - **Q1 & Q2 (`QualityManager.ts`, `types.ts`, `index.html`, `vite.config.ts`, `MobileDiagnosticsOverlay.tsx`):**
+    - Injected `__BUILD_COMMIT__` (`vite.config.ts`), added `viewport-fit=cover` (`index.html`), full-width native scroll without `10px` gutter (`index.css`), `window.visualViewport` metrics, per-subsystem budgets (`SubsystemBudgets`), `maxCanvasPixels` backing pixel caps (`1.20M` / `1.65M` / `2.40M`), `maxDprMobile` (`1.5×` / `1.75×` / `2.0×`), raised starting photo density (`balanced` default `38,000` pts + trimmed `680` ambient dust), CPU setup spike exclusion (`markCpuSetupFrame`), idle progressive photo pre-warming (`scheduleIdleWarmup`), sensitive-transition hold, downgrade/upgrade reason logging (`qualityReasons`), and manual DPR / particle count / point size / render-mode overrides in `?diagnostics=1`.
+  - **Q3 (`ParticleEngine.ts`, `PhotoSampler.ts`, `TextGlyphSampler.ts`, `GraphicsLabOverlay.tsx`):**
+    - Built 8-scene `?lab=graphics` Laboratory (`typography`, `photo`, `heart-tap`, `rose`, `petals`, `atmosphere`, `celestial`, `combined`) inside the single persistent renderer.
+    - Upgraded `ParticleEngine` with screen-area-calibrated `'adaptive-splat'` (zero pinhole grain on mobile portraits), `'gaussian-splat'`, `'instanced-quad'` (`THREE.InstancedMesh` sharing underlying `Float32Array`s), and preserved `'legacy-soft'` for direct A/B comparisons; eliminated all `pow(<=0, y)` and `atan(0, 0)` GLSL ES hazards; centered narrow mobile `"Happy Birthday"` glyph layout cleanly.
+  - **Q4 & Q5 (`PetalMaterial.ts`, `FlowerEngine.ts`, `UniverseChoreography.ts`, `EnvironmentDirector.ts`, `MemoryOrbitEngine.ts`, `CameraDirector.ts`):**
+    - Cured flat-magenta detached petal blobs (`10c649ba.jpg`) and background stipple grid bleed (`095417f0.jpg`) by adding oblique rim/fill/AO recovery on detaching petals and fading background rose grids cleanly once solid petals take center.
+    - Added micro-fluted petal folds, rounded lotus/celestial teardrop tips (fixing jagged apex triangles), `24` instanced radial stamens + radial optical core halo sprite, warm green moss foliage shading, fixed negative `pow()` in `EnvironmentDirector` backdrop horizon, implemented the three Lab 04 environments (`Botanical Crimson`, `Celestial Midnight`, `Photographic Stillness`), and lifted foreground orbital photo frames cleanly around the celestial core.
+- **Documentation & Artifacts Prepared:**
+  - Created [`CINEMATIC_RENDERING_LAB.md`](CINEMATIC_RENDERING_LAB.md), updated [`MOBILE_GRAPHICS_AUDIT.md`](MOBILE_GRAPHICS_AUDIT.md), [`PROGRESS.md`](PROGRESS.md), and [`MASTER_CHECKLIST.md`](MASTER_CHECKLIST.md).
+- **Before / After Measured Verification (`npm run preview` @ `:4173`, `ANGLE Radeon 610M D3D11`, synthetic test data):**
+  - `390×844` (`?synthetic=1&diagnostics=1`): `CSS/Visual VP 390×844 px`, `Draw Buffer 390×844 px` (full width, `overflowX: false`), `highp (23b)`, `16384px`, `Up balanced->refined (med 16.7 / p95 16.9 ms)`, held **`60 FPS · 16.7 / 16.8 / 17.1 ms`** cleanly across `0%` -> `8% Photo 01` -> `71% Rosebud` jumps with **zero** `conservative` fallback drops and **`0` console/WebGL errors**.
+  - `1440×900` initial 1s snapshot (`?synthetic=1&diagnostics=1`): `BALANCED` (`38,000 + 680 amb`, `3` draw calls, `1,216` tris, `~8.4 MB`) held steady without downgrading during `scheduleIdleWarmup()` (`Sampled photo:5..6`).
+  - `?lab=graphics&synthetic=1` screenshots inspected (`C:\Users\BHARGAV\.gemini\antigravity\brain\c4ecc31e-15d9-484c-b5d8-6c5a459b494c\scratch\lab-q6\`): verified `lab-01-type.png`, `lab-01-photo-adaptive.png` vs `lab-01-photo-legacy.png`, `lab-01-photo-quad.png`, `lab-01-heart-tap.png`, `lab-02-rose-improved.png`, `lab-02-petals.png`, `lab-04-celestial-fixed.png`, and `lab-04-combined-fixed.png` with `0` console/WebGL warnings or errors.
+- **Untested / Pending:** Physical smartphone visual & frame-time confirmation via `?diagnostics=1` and `?lab=graphics` (do not claim physical phone acceptance until user verifies).
+- **User approval:** pending
+
 ## Required checkpoint entry template
 - Gate, date and commit / rollback reference:
 - Scope and files changed:

@@ -65,7 +65,7 @@ const PETAL_VERTEX_SHADER = /* glsl */ `
     );
     float celBase = mix(
       safePow(sin(vClamped * 3.14159265), 0.72) * 0.68,
-      0.10 + 0.66 * sin(clamp(vClamped, 0.04, 0.96) * 3.14159265) * (1.0 - 0.16 * vClamped),
+      (0.06 + 0.64 * safePow(sin(vClamped * 3.14159265), 0.85)) * sqrt(max(0.04, 1.0 - vClamped * vClamped * 0.92)),
       imp
     );
     float celNeedle = mix(lotusBase, celBase, celM);

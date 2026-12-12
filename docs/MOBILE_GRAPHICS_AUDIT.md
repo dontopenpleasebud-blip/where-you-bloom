@@ -1,9 +1,9 @@
 # WHERE YOU BLOOM — Critical Mobile Graphics & Privacy Audit
 
 - **Audit Date:** 2026-12-12
-- **Audited Deployed Commit (`HEAD`):** `83cd5b7`
+- **Audited Deployed Baseline:** `83cd5b7` / Vercel `https://where-you-bloom.vercel.app/` (`HTTP 200`, served `/assets/index-Dyg05lno.js` at check time; rollback checkpoint `974bb3f` / `85a4eaf` locally prior to Q1–Q6 recovery)
 - **Primary Reference Benchmark:** [AWGCOR Bloom](https://awgcor.com/work/demos/bloom)
-- **Physical Smartphone Status:** **Pending user verification** with the new `?diagnostics=1` mode on Vercel/local HTTPS. All observations below clearly separate **Confirmed** empirical findings (code inspection, Git/bundle inspection, and Chromium `390×844` WebGL 2 dev/preview telemetry) from **Suspected** mobile-hardware-specific behavior.
+- **Physical Smartphone Status:** **Recovery Q1–Q6 implemented & Playwright desktop/emulated-mobile verified; physical smartphone re-verification pending user test** using `?diagnostics=1` and `?lab=graphics`. All observations below clearly separate **Confirmed** empirical findings from **Suspected** mobile-hardware-specific behavior.
 
 ---
 

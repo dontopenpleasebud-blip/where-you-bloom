@@ -29,13 +29,15 @@ const ORBIT_VERTEX_SHADER = /* glsl */ `
     float frontness = clamp(0.5 + 0.5 * cos(theta - 1.5707963), 0.0, 1.0);
     bool isSelected = uFocusedSlot >= -0.5 && abs(slot - uFocusedSlot) < 0.25;
 
-    float radiusX = (2.48 + 0.24 * sin(slot * 1.9)) * uNarrowSpread;
-    float radiusZ = 1.60;
-    float radialLiftY = (mod(slot, 2.0) < 0.5 ? 1.0 : -1.0) * (0.28 + 0.22 * frontness);
+    float radiusX = (2.68 + 0.26 * sin(slot * 1.9)) * uNarrowSpread;
+    float radiusZ = 1.45;
+    // Keep foreground orbiting cards framed above/below the celestial flower cone rather than eclipsing its center
+    float centerCross = smoothstep(0.55, 0.0, abs(cos(theta))) * smoothstep(0.0, 0.7, sin(theta));
+    float radialLiftY = (mod(slot, 2.0) < 0.5 ? 1.0 : -1.0) * (0.45 + 0.85 * centerCross);
     vec3 slotCenter = vec3(
       cos(theta) * radiusX,
-      sin(theta * 2.0 + slot * 1.3) * 0.24 + radialLiftY + 0.16,
-      sin(theta) * radiusZ - 0.72
+      sin(theta * 2.0 + slot * 1.3) * 0.20 + radialLiftY + 0.14,
+      sin(theta) * radiusZ - 0.85
     );
 
     if (isSelected) {
@@ -63,8 +65,8 @@ const ORBIT_VERTEX_SHADER = /* glsl */ `
     gl_Position = projectionMatrix * mvPosition;
 
     float depthScale = clamp(6.0 / max(1.2, -mvPosition.z), 0.35, 2.2);
-    float sizePx = (isSelected ? 4.8 : mix(3.2, 4.6, frontness)) * uPixelRatio * depthScale;
-    gl_PointSize = clamp(sizePx, 1.2, 16.0);
+    float sizePx = (isSelected ? 6.2 : mix(4.6, 6.0, frontness)) * uPixelRatio * depthScale;
+    gl_PointSize = clamp(sizePx, 1.5, 18.0);
 
     float slotAlpha = isSelected ? 0.98 : mix(0.24, 0.92, pow(max(frontness, 0.0001), 1.15));
     vColor = aColor;
@@ -81,7 +83,7 @@ const ORBIT_FRAGMENT_SHADER = /* glsl */ `
     vec2 centered = gl_PointCoord - vec2(0.5);
     float dist = length(centered);
     if (dist > 0.5) discard;
-    float disc = smoothstep(0.5, 0.24, dist);
+    float disc = smoothstep(0.5, 0.36, dist);
     gl_FragColor = vec4(vColor, disc * vAlpha);
     #include <colorspace_fragment>
   }
@@ -109,14 +111,15 @@ export function computeOrbitSlotCenter(
   const narrowSpread = aspect < 1 ? Math.max(0.56, Math.min(1, aspect + 0.14)) : 1.0;
   const baseAngle = (slot / ORBIT_SLOT_COUNT) * Math.PI * 2 + 0.35;
   const theta = baseAngle + elapsedSeconds * 0.12 * motionScale;
-  const radiusX = (2.48 + 0.24 * Math.sin(slot * 1.9)) * narrowSpread;
-  const radiusZ = 1.60;
-  const frontness = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(theta - Math.PI * 0.5)));
-  const radialLiftY = (slot % 2 === 0 ? 1 : -1) * (0.28 + 0.22 * frontness);
+  const radiusX = (2.68 + 0.26 * Math.sin(slot * 1.9)) * narrowSpread;
+  const radiusZ = 1.45;
+  const sTheta = Math.sin(theta);
+  const cCross = Math.max(0, 1 - Math.abs(Math.cos(theta)) / 0.55) * Math.max(0, Math.min(1, sTheta / 0.7));
+  const radialLiftY = (slot % 2 === 0 ? 1 : -1) * (0.45 + 0.85 * cCross);
   return new THREE.Vector3(
     Math.cos(theta) * radiusX,
-    Math.sin(theta * 2.0 + slot * 1.3) * 0.24 + radialLiftY + 0.16,
-    Math.sin(theta) * radiusZ - 0.72,
+    Math.sin(theta * 2.0 + slot * 1.3) * 0.20 + radialLiftY + 0.14,
+    Math.sin(theta) * radiusZ - 0.85,
   );
 }
 
