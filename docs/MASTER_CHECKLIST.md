@@ -4,7 +4,7 @@ Mark [x] only after the gate has been reviewed and approved by the user. Prototy
 - [x] 01 Creative vision — agreed direction, photo-centered story; production specifications prepared.
 - [ ] 02 Initial laboratory validation — prior prototypes inform design; archive/reference only, no production dependency.
 - [ ] 03 Interaction correction and photo clarity — production regression tests and real phone approval.
-- [ ] 04 Production graphics engine — Gate 1: persistent renderer, native scroll, lifecycle, quality fallback.
+- [x] 04 Production graphics engine — Gate 1: persistent renderer, native scroll, lifecycle, quality fallback (user reviewed and accepted).
 - [ ] 05 Advanced particle engine — Gate 2: photo A/B GPU reconstruction and tap recovery (also validates 03).
 - [ ] 06 Living environment engine — Gate 2/3: adaptive palette, spatial depth, synchronized transitions.
 - [ ] 07 Living 3D flower — Gate 3: solid procedural petals, reversible bloom and organic movement.

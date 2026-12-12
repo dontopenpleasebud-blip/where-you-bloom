@@ -8,4 +8,10 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  server: {
+    allowedHosts: [
+      '.serveo.net', // Allows any subdomain on serveo.net (e.g., xyz.serveo.net)
+      '.serveousercontent.com',// 'your-custom-domain.com', // Or add your exact blocked host string here
+    ],
+  },
 })
