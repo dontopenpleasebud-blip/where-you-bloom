@@ -179,6 +179,7 @@ export class QualityManager {
       dpr: this.getEffectiveDpr(),
       rawDpr: this.rawDpr,
       particleCount: config.particleCount,
+      ambientParticleCount: config.ambientParticleCount,
       medianFrameTimeMs: this.sampleCount > 0 ? this.cachedMedianMs : 0,
       p95FrameTimeMs: this.sampleCount > 0 ? this.cachedP95Ms : 0,
       approxFps,

@@ -1,14 +1,22 @@
 import * as THREE from 'three';
+import { AssetManager, type PhotoLoadResult } from './AssetManager.ts';
 import { CameraDirector } from './CameraDirector.ts';
 import { EnvironmentDirector } from './EnvironmentDirector.ts';
 import { InteractionManager } from './InteractionManager.ts';
+import { ParticleEngine } from './ParticleEngine.ts';
+import { PhotoSurface } from './PhotoSurface.ts';
 import { QualityManager } from './QualityManager.ts';
+import { evaluateGate2Choreography } from './TimelineChoreography.ts';
 import { TimelineDirector } from './TimelineDirector.ts';
-import type {
-  EngineDiagnosticsSnapshot,
-  GestureDecision,
-  QualityMode,
-  WebGLStatus,
+import {
+  DEFAULT_GATE2_TUNING,
+  type EngineDiagnosticsSnapshot,
+  type Gate2TuningParams,
+  type GestureDecision,
+  type PhotoMetadata,
+  type QualityMode,
+  type SampledPhotoData,
+  type WebGLStatus,
 } from './types.ts';
 
 export type EngineSnapshotListener = (snapshot: EngineDiagnosticsSnapshot) => void;
@@ -20,23 +28,33 @@ export interface RenderEngineOptions {
 }
 
 /**
- * Authoritative single-renderer, single-loop WebGL 2 graphics engine.
- * Safe under React StrictMode double-mounts, background tab pauses,
- * resize/orientation shifts, and WebGL context loss/restoration.
+ * Authoritative single-renderer, single-loop WebGL 2 graphics engine for Gate 2.
+ * Coordinates AssetManager, ParticleEngine, PhotoSurface, EnvironmentDirector,
+ * CameraDirector, TimelineDirector, InteractionManager, and QualityManager.
  */
 export class RenderEngine {
   private readonly container: HTMLElement;
   private readonly timeline: TimelineDirector;
   private readonly quality: QualityManager;
   private readonly cameraDirector: CameraDirector;
+  private readonly assetManager: AssetManager;
   private readonly listeners = new Set<EngineSnapshotListener>();
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
   private environment: EnvironmentDirector | null = null;
+  private particleEngine: ParticleEngine | null = null;
+  private photoSurface: PhotoSurface | null = null;
   private interaction: InteractionManager | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
+
+  private activeSlotIndices: [number, number, number] = [0, 1, 2];
+  private sampledSlots: [SampledPhotoData, SampledPhotoData, SampledPhotoData] | null = null;
+  private tuning: Gate2TuningParams = { ...DEFAULT_GATE2_TUNING };
+
+  private readonly tapWorldPos = new THREE.Vector3(0, 0, 0);
+  private lastAppliedTapSequence = 0;
 
   private rafId: number | null = null;
   private activeLoopCount = 0;
@@ -44,6 +62,11 @@ export class RenderEngine {
   private elapsedSeconds = 0;
   private lastSnapshotEmitMs = 0;
   private lastEmittedChapterIndex = -1;
+  private lastEmittedSharpSlot: string | null = null;
+
+  private isAutoPlaying = false;
+  private lastProgrammaticScrollTop = -1;
+  private pendingQualityRebuild = false;
 
   private webglStatus: WebGLStatus = 'initializing';
   private webglVersionLabel = 'Unavailable';
@@ -53,6 +76,15 @@ export class RenderEngine {
   private disposed = false;
 
   private readonly handleWindowScroll = (): void => {
+    const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+    if (
+      this.isAutoPlaying &&
+      this.lastProgrammaticScrollTop >= 0 &&
+      Math.abs(scrollTop - this.lastProgrammaticScrollTop) > 6
+    ) {
+      // User took over scroll manually; stop auto-preview cleanly without fighting input.
+      this.isAutoPlaying = false;
+    }
     this.syncScrollProgress();
   };
 
@@ -75,13 +107,21 @@ export class RenderEngine {
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     this.webglStatus = 'context-lost';
+    this.isAutoPlaying = false;
     this.stopLoop();
+
+    // Dispose GPU-bound objects while context is lost so Three.js pre-loss
+    // geometry/material dispose closures do not warn after restoration.
+    this.assetManager.invalidateTexturesForContextLoss();
+    this.disposeSceneObjects();
+
     this.emitSnapshotNow();
   };
 
   private readonly handleContextRestored = (): void => {
-    if (this.disposed || !this.renderer) return;
+    if (this.disposed || !this.renderer || !this.scene) return;
     this.webglStatus = 'ready';
+    this.buildSceneObjects();
     this.syncViewportSize();
     this.lastTickMs = performance.now();
     this.startLoop();
@@ -98,6 +138,7 @@ export class RenderEngine {
       mode: options.initialQualityMode ?? 'auto',
     });
     this.cameraDirector = new CameraDirector();
+    this.assetManager = new AssetManager();
 
     this.init();
   }
@@ -110,42 +151,134 @@ export class RenderEngine {
     };
   }
 
+  public getPhotoMetadata(): PhotoMetadata[] {
+    return this.assetManager.getMetadataList();
+  }
+
+  public async addLocalPhotos(files: FileList | readonly File[]): Promise<PhotoLoadResult> {
+    const result = await this.assetManager.addLocalFiles(files);
+    if (!this.disposed && result.addedCount > 0) {
+      const count = this.assetManager.getPhotoCount();
+      this.activeSlotIndices = [
+        0,
+        count > 1 ? 1 : 0,
+        count > 2 ? 2 : count > 1 ? 1 : 0,
+      ];
+      this.rebuildSampledTargets();
+      this.emitSnapshotNow();
+    }
+    return result;
+  }
+
+  public async replacePhotoAt(index: number, file: File): Promise<PhotoLoadResult> {
+    const result = await this.assetManager.replacePhotoAt(index, file);
+    if (!this.disposed && result.addedCount > 0) {
+      this.rebuildSampledTargets();
+      this.emitSnapshotNow();
+    }
+    return result;
+  }
+
+  public removePhotoAt(index: number): void {
+    if (this.assetManager.removePhotoAt(index)) {
+      const count = this.assetManager.getPhotoCount();
+      this.activeSlotIndices = [
+        this.activeSlotIndices[0] % count,
+        this.activeSlotIndices[1] % count,
+        this.activeSlotIndices[2] % count,
+      ];
+      this.rebuildSampledTargets();
+      this.emitSnapshotNow();
+    }
+  }
+
+  public resetToSyntheticDefaults(): void {
+    this.assetManager.loadSyntheticDefaults();
+    this.activeSlotIndices = [0, 1, 2];
+    this.rebuildSampledTargets();
+    this.emitSnapshotNow();
+  }
+
+  public setSlotPhotoIndex(slot: 0 | 1 | 2, photoIndex: number): void {
+    const count = this.assetManager.getPhotoCount();
+    if (count === 0) return;
+    const clamped = ((Math.floor(photoIndex) % count) + count) % count;
+    if (this.activeSlotIndices[slot] === clamped) return;
+    this.activeSlotIndices[slot] = clamped;
+    this.rebuildSampledTargets();
+    this.emitSnapshotNow();
+  }
+
+  public updateTuning(patch: Partial<Gate2TuningParams>): void {
+    this.tuning = { ...this.tuning, ...patch };
+    if (typeof patch.recoveryDurationSec === 'number') {
+      this.interaction?.setRecoveryDuration(patch.recoveryDurationSec);
+    }
+    this.emitSnapshotNow();
+  }
+
+  public setAutoPlaying(enabled: boolean): void {
+    if (this.timeline.isReducedMotion() && enabled) {
+      return;
+    }
+    this.isAutoPlaying = enabled;
+    if (enabled && this.timeline.getRawProgress() >= 0.995) {
+      this.scrollToProgress(0, true);
+    }
+    this.emitSnapshotNow();
+  }
+
   public setReducedMotion(enabled: boolean): void {
     this.timeline.setReducedMotion(enabled);
+    if (enabled) {
+      this.isAutoPlaying = false;
+    }
     this.emitSnapshotNow();
   }
 
   public setQualityMode(mode: QualityMode): void {
     const changed = this.quality.setMode(mode, performance.now());
-    if (changed && this.environment) {
-      this.environment.applyQualityConfig(this.quality.getPresetConfig());
-      this.syncViewportSize();
+    if (changed) {
+      this.applyActiveQualityChanges();
     }
     this.emitSnapshotNow();
   }
 
   public jumpToChapter(chapterId: string): void {
+    this.isAutoPlaying = false;
     const targetProgress =
-      chapterId === 'arrival'
+      chapterId === 'ambient-opening'
         ? 0
         : this.timeline.getChapterCenterProgress(chapterId);
-    this.scrollToProgress(targetProgress);
+    this.scrollToProgress(targetProgress, false);
+  }
+
+  public jumpToProgress(progress: number): void {
+    this.isAutoPlaying = false;
+    this.scrollToProgress(progress, true);
+    this.emitSnapshotNow();
   }
 
   public replayFromStart(): void {
-    this.scrollToProgress(0);
+    this.isAutoPlaying = false;
+    this.scrollToProgress(0, false);
     this.emitSnapshotNow();
   }
 
   public triggerAccessibleTap(): GestureDecision | null {
     if (!this.interaction) return null;
     const decision = this.interaction.triggerKeyboardTap(0, 0);
+    if (decision.tap) {
+      this.applyTapWorldProjection(decision.tap.ndcX, decision.tap.ndcY, decision.tap.sequence);
+    }
     this.emitSnapshotNow();
     return decision;
   }
 
   public getDiagnosticsSnapshot(): EngineDiagnosticsSnapshot {
     const info = this.renderer?.info;
+    const choreography = evaluateGate2Choreography(this.timeline.getVisualProgress());
+
     return {
       webglStatus: this.webglStatus,
       webglVersionLabel: this.webglVersionLabel,
@@ -166,6 +299,12 @@ export class RenderEngine {
             isScrollQuiet: true,
             activePointerCount: 0,
           },
+      activeSlotIndices: [...this.activeSlotIndices],
+      photoCount: this.assetManager.getPhotoCount(),
+      activeSharpSlot: choreography.activeSharpSlot,
+      sharpPhotoOpacity: choreography.sharpPhotoOpacity,
+      isAutoPlaying: this.isAutoPlaying,
+      tuning: { ...this.tuning },
       drawCalls: info?.render.calls ?? 0,
       triangles: info?.render.triangles ?? 0,
       points: info?.render.points ?? 0,
@@ -197,8 +336,8 @@ export class RenderEngine {
       this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     }
 
-    this.environment?.dispose();
-    this.environment = null;
+    this.disposeSceneObjects();
+    this.assetManager.dispose();
 
     this.scene?.clear();
     this.scene = null;
@@ -222,7 +361,6 @@ export class RenderEngine {
     canvas.setAttribute('aria-hidden', 'true');
     this.canvas = canvas;
 
-    // Verify WebGL 2 context availability before constructing THREE.WebGLRenderer.
     const testContext = canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
@@ -254,7 +392,7 @@ export class RenderEngine {
 
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.05;
+      renderer.toneMappingExposure = 1.04;
 
       this.renderer = renderer;
       this.container.appendChild(canvas);
@@ -263,18 +401,23 @@ export class RenderEngine {
       this.rendererName = this.detectRendererName(testContext);
       this.webglStatus = 'ready';
 
-      const scene = new THREE.Scene();
-      this.scene = scene;
-
-      this.environment = new EnvironmentDirector(this.quality.getPresetConfig());
-      scene.add(this.environment.getRoot());
+      this.scene = new THREE.Scene();
+      this.buildSceneObjects();
 
       this.interaction = new InteractionManager({
         targetElement: this.container,
-        onDecision: () => {
+        onDecision: (decision) => {
+          if (decision.kind === 'confirmed' && decision.tap) {
+            this.applyTapWorldProjection(
+              decision.tap.ndcX,
+              decision.tap.ndcY,
+              decision.tap.sequence,
+            );
+          }
           this.emitSnapshotNow();
         },
       });
+      this.interaction.setRecoveryDuration(this.tuning.recoveryDurationSec);
 
       canvas.addEventListener('webglcontextlost', this.handleContextLost, false);
       canvas.addEventListener('webglcontextrestored', this.handleContextRestored, false);
@@ -311,6 +454,90 @@ export class RenderEngine {
       this.canvas = null;
       this.emitSnapshotNow();
     }
+  }
+
+  private buildSceneObjects(): void {
+    if (!this.scene) return;
+    const presetConfig = this.quality.getPresetConfig();
+
+    this.environment = new EnvironmentDirector(presetConfig);
+    this.scene.add(this.environment.getRoot());
+
+    this.sampledSlots = this.computeSampledSlots(presetConfig.particleCount);
+    this.particleEngine = new ParticleEngine(
+      this.sampledSlots[0],
+      this.sampledSlots[1],
+      this.sampledSlots[2],
+    );
+    this.scene.add(this.particleEngine.getObject());
+
+    this.photoSurface = new PhotoSurface();
+    this.scene.add(this.photoSurface.getObject());
+  }
+
+  private disposeSceneObjects(): void {
+    if (this.scene) {
+      if (this.photoSurface) {
+        this.scene.remove(this.photoSurface.getObject());
+      }
+      if (this.particleEngine) {
+        this.scene.remove(this.particleEngine.getObject());
+      }
+      if (this.environment) {
+        this.scene.remove(this.environment.getRoot());
+      }
+    }
+
+    this.photoSurface?.dispose();
+    this.photoSurface = null;
+
+    this.particleEngine?.dispose();
+    this.particleEngine = null;
+
+    this.environment?.dispose();
+    this.environment = null;
+  }
+
+  private computeSampledSlots(
+    particleCount: number,
+  ): [SampledPhotoData, SampledPhotoData, SampledPhotoData] {
+    return [
+      this.assetManager.buildSampledDataset(this.activeSlotIndices[0], particleCount),
+      this.assetManager.buildSampledDataset(this.activeSlotIndices[1], particleCount),
+      this.assetManager.buildSampledDataset(this.activeSlotIndices[2], particleCount),
+    ];
+  }
+
+  private rebuildSampledTargets(): void {
+    const count = this.quality.getPresetConfig().particleCount;
+    this.sampledSlots = this.computeSampledSlots(count);
+    this.particleEngine?.setTargets(
+      this.sampledSlots[0],
+      this.sampledSlots[1],
+      this.sampledSlots[2],
+    );
+  }
+
+  private applyActiveQualityChanges(): void {
+    const config = this.quality.getPresetConfig();
+    this.environment?.applyQualityConfig(config);
+    if (
+      this.particleEngine &&
+      this.particleEngine.getParticleCount() !== config.particleCount
+    ) {
+      this.rebuildSampledTargets();
+    }
+    this.syncViewportSize();
+  }
+
+  private applyTapWorldProjection(
+    ndcX: number,
+    ndcY: number,
+    sequence: number,
+  ): void {
+    if (sequence === this.lastAppliedTapSequence) return;
+    this.lastAppliedTapSequence = sequence;
+    this.cameraDirector.projectNdcToPlaneZ0(ndcX, ndcY, this.tapWorldPos);
   }
 
   private detectRendererName(gl: WebGL2RenderingContext): string {
@@ -355,14 +582,15 @@ export class RenderEngine {
     this.timeline.setScrollMetrics(scrollTop, maxScroll);
   }
 
-  private scrollToProgress(progress: number): void {
+  private scrollToProgress(progress: number, instant = false): void {
     const docEl = document.documentElement;
     const viewportHeight = docEl.clientHeight || window.innerHeight;
     const maxScroll = Math.max(0, docEl.scrollHeight - viewportHeight);
     const targetTop = Math.round(maxScroll * Math.max(0, Math.min(1, progress)));
+    this.lastProgrammaticScrollTop = targetTop;
     window.scrollTo({
       top: targetTop,
-      behavior: this.timeline.isReducedMotion() ? 'auto' : 'smooth',
+      behavior: instant || this.timeline.isReducedMotion() ? 'instant' : 'smooth',
     });
   }
 
@@ -386,18 +614,45 @@ export class RenderEngine {
     const rawDtMs = this.lastTickMs > 0 ? nowMs - this.lastTickMs : 16.67;
     this.lastTickMs = nowMs;
 
-    // Clamp delta time to prevent jumps after debugger pauses or tab throttling.
     const dtSeconds = Math.max(0.001, Math.min(rawDtMs / 1000, 0.05));
     this.elapsedSeconds += dtSeconds;
 
-    if (this.webglStatus === 'ready' && this.renderer && this.scene && this.environment) {
+    if (this.isAutoPlaying && !this.timeline.isReducedMotion()) {
+      const nextP = this.timeline.getRawProgress() + dtSeconds * 0.042;
+      if (nextP >= 1.0) {
+        this.scrollToProgress(1.0, true);
+        this.isAutoPlaying = false;
+      } else {
+        this.scrollToProgress(nextP, true);
+      }
+    }
+
+    if (
+      this.webglStatus === 'ready' &&
+      this.renderer &&
+      this.scene &&
+      this.environment &&
+      this.particleEngine &&
+      this.photoSurface &&
+      this.sampledSlots
+    ) {
+      const timelineState = this.timeline.update(dtSeconds);
+      const choreography = evaluateGate2Choreography(timelineState.visualProgress);
+
       const presetChanged = this.quality.recordFrameTime(rawDtMs, nowMs);
       if (presetChanged) {
-        this.environment.applyQualityConfig(this.quality.getPresetConfig());
-        this.syncViewportSize();
+        this.pendingQualityRebuild = true;
       }
-
-      const timelineState = this.timeline.update(dtSeconds);
+      if (this.pendingQualityRebuild) {
+        const isSafeWindow =
+          choreography.sharpPhotoOpacity > 0.85 ||
+          timelineState.visualProgress < 0.04 ||
+          this.quality.getSnapshot().p95FrameTimeMs > 36;
+        if (isSafeWindow) {
+          this.pendingQualityRebuild = false;
+          this.applyActiveQualityChanges();
+        }
+      }
 
       if (this.interaction) {
         this.interaction.update(dtSeconds, nowMs, timelineState.reducedMotion);
@@ -405,31 +660,111 @@ export class RenderEngine {
 
       const hover = this.interaction?.getHoverOffset() ?? { x: 0, y: 0 };
       const interactionState = this.interaction?.getSnapshot(nowMs);
+      const disturbanceEnvelope = interactionState?.disturbanceStrength ?? 0;
 
-      this.cameraDirector.update(
-        timelineState.visualProgress,
-        this.elapsedSeconds,
-        hover.x,
-        hover.y,
-        timelineState.reducedMotion,
-      );
+      if (
+        interactionState?.lastDecision?.kind === 'confirmed' &&
+        interactionState.lastDecision.tap &&
+        interactionState.lastDecision.tap.sequence !== this.lastAppliedTapSequence
+      ) {
+        this.applyTapWorldProjection(
+          interactionState.lastDecision.tap.ndcX,
+          interactionState.lastDecision.tap.ndcY,
+          interactionState.lastDecision.tap.sequence,
+        );
+      }
+
+      const [slotA, slotB, slotC] = this.sampledSlots;
+      const blendedPlaneW =
+        slotA.planeWidth * choreography.slotWeightA +
+        slotB.planeWidth * choreography.slotWeightB +
+        slotC.planeWidth * choreography.slotWeightC;
+      const blendedPlaneH =
+        slotA.planeHeight * choreography.slotWeightA +
+        slotB.planeHeight * choreography.slotWeightB +
+        slotC.planeHeight * choreography.slotWeightC;
+
+      this.cameraDirector.update({
+        visualProgress: timelineState.visualProgress,
+        elapsedSeconds: this.elapsedSeconds,
+        hoverX: hover.x,
+        hoverY: hover.y,
+        reducedMotion: timelineState.reducedMotion,
+        planeWidth: blendedPlaneW,
+        planeHeight: blendedPlaneH,
+        vortexEnergy: choreography.vortexEnergy,
+        restingCalmness: choreography.restingCalmness,
+      });
+
+      const dpr = this.quality.getEffectiveDpr();
 
       this.environment.update({
         visualProgress: timelineState.visualProgress,
         elapsedSeconds: this.elapsedSeconds,
-        pixelRatio: this.quality.getEffectiveDpr(),
+        pixelRatio: dpr,
         reducedMotion: timelineState.reducedMotion,
-        disturbanceStrength: interactionState?.disturbanceStrength ?? 0,
-        disturbanceOriginX: interactionState?.disturbanceOriginX ?? 0,
-        disturbanceOriginY: interactionState?.disturbanceOriginY ?? 0,
+        disturbanceEnvelope,
+        tapWorldPos: this.tapWorldPos,
+        vortexEnergy: choreography.vortexEnergy,
+        restingCalmness: choreography.restingCalmness,
+        slotWeightA: choreography.slotWeightA,
+        slotWeightB: choreography.slotWeightB,
+        slotWeightC: choreography.slotWeightC,
+        paletteA: slotA.palette,
+        paletteB: slotB.palette,
+        paletteC: slotC.palette,
+        tuning: this.tuning,
+      });
+
+      this.particleEngine.update({
+        visualProgress: timelineState.visualProgress,
+        elapsedSeconds: this.elapsedSeconds,
+        pixelRatio: dpr,
+        reducedMotion: timelineState.reducedMotion,
+        sharpOpacity: choreography.sharpPhotoOpacity,
+        tapWorldPos: this.tapWorldPos,
+        disturbanceEnvelope,
+        tuning: this.tuning,
+      });
+
+      const activeSlotIndex =
+        choreography.activeSharpSlot === 'A'
+          ? this.activeSlotIndices[0]
+          : choreography.activeSharpSlot === 'B'
+            ? this.activeSlotIndices[1]
+            : choreography.activeSharpSlot === 'C'
+              ? this.activeSlotIndices[2]
+              : -1;
+      const activeSample =
+        choreography.activeSharpSlot === 'A'
+          ? slotA
+          : choreography.activeSharpSlot === 'B'
+            ? slotB
+            : choreography.activeSharpSlot === 'C'
+              ? slotC
+              : null;
+
+      this.photoSurface.update({
+        texture:
+          activeSlotIndex >= 0
+            ? this.assetManager.getOrCreateTexture(activeSlotIndex)
+            : null,
+        planeWidth: activeSample?.planeWidth ?? 1,
+        planeHeight: activeSample?.planeHeight ?? 1,
+        opacity: choreography.sharpPhotoOpacity,
+        tapWorldPos: this.tapWorldPos,
+        disturbanceRadius: this.tuning.disturbanceRadius,
+        disturbanceEnvelope,
       });
 
       this.renderer.render(this.scene, this.cameraDirector.getCamera());
 
       const chapterChanged =
         timelineState.activeChapterIndex !== this.lastEmittedChapterIndex;
-      if (chapterChanged || nowMs - this.lastSnapshotEmitMs >= 100) {
+      const sharpChanged = choreography.activeSharpSlot !== this.lastEmittedSharpSlot;
+      if (chapterChanged || sharpChanged || nowMs - this.lastSnapshotEmitMs >= 100) {
         this.lastEmittedChapterIndex = timelineState.activeChapterIndex;
+        this.lastEmittedSharpSlot = choreography.activeSharpSlot;
         this.lastSnapshotEmitMs = nowMs;
         this.emitSnapshotNow();
       }

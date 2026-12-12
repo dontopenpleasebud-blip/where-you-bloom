@@ -4,8 +4,11 @@ import { ExperienceCanvas } from './components/ExperienceCanvas.tsx';
 import { NarrativeOverlay } from './components/NarrativeOverlay.tsx';
 import type { RenderEngine } from './engine/RenderEngine.ts';
 import {
-  GATE1_CHAPTERS,
+  DEFAULT_GATE2_TUNING,
+  GATE2_CHAPTERS,
   type EngineDiagnosticsSnapshot,
+  type Gate2TuningParams,
+  type PhotoMetadata,
   type QualityMode,
 } from './engine/types.ts';
 
@@ -28,7 +31,7 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     velocity: 0,
     isSettled: true,
     scrollDirection: 0,
-    activeChapterId: GATE1_CHAPTERS[0].id,
+    activeChapterId: GATE2_CHAPTERS[0].id,
     activeChapterIndex: 0,
     chapterProgress: 0,
     reducedMotion: false,
@@ -38,7 +41,8 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     activePreset: 'conservative',
     dpr: 1,
     rawDpr: 1,
-    particleCount: 1600,
+    particleCount: 16000,
+    ambientParticleCount: 900,
     medianFrameTimeMs: 0,
     p95FrameTimeMs: 0,
     approxFps: 0,
@@ -54,6 +58,12 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     isScrollQuiet: true,
     activePointerCount: 0,
   },
+  activeSlotIndices: [0, 1, 2],
+  photoCount: 3,
+  activeSharpSlot: null,
+  sharpPhotoOpacity: 0,
+  isAutoPlaying: false,
+  tuning: { ...DEFAULT_GATE2_TUNING },
   drawCalls: 0,
   triangles: 0,
   points: 0,
@@ -65,28 +75,13 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
 export function App() {
   const engineRef = useRef<RenderEngine | null>(null);
   const [snapshot, setSnapshot] = useState<EngineDiagnosticsSnapshot>(INITIAL_SNAPSHOT);
+  const [photos, setPhotos] = useState<PhotoMetadata[]>([]);
   const [reducedMotionOverride, setReducedMotionOverride] = useState<boolean | null>(null);
   const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(
     getSystemReducedMotion,
   );
-  const [diagnosticsOverride, setDiagnosticsOverride] = useState<boolean | null>(null);
-  const [isWideDesktop, setIsWideDesktop] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 960 : false,
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleResize = () => {
-      setIsWideDesktop(window.innerWidth >= 960);
-    };
-    window.addEventListener('resize', handleResize, { passive: true });
-    return () => {
-      window.removeEventListener('resize', handleResize);
-    };
-  }, []);
-
-  const diagnosticsVisible =
-    diagnosticsOverride ?? (import.meta.env.DEV && isWideDesktop);
+  // Keep recipient-facing preview clean by default; toggle on demand via Controls pill.
+  const [controlsVisible, setControlsVisible] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -104,9 +99,17 @@ export function App() {
 
   const effectiveReducedMotion = reducedMotionOverride ?? systemReducedMotion;
 
-  const handleEngineReady = useCallback((engine: RenderEngine | null) => {
-    engineRef.current = engine;
+  const syncPhotoMetadata = useCallback((engine: RenderEngine | null) => {
+    setPhotos(engine ? engine.getPhotoMetadata() : []);
   }, []);
+
+  const handleEngineReady = useCallback(
+    (engine: RenderEngine | null) => {
+      engineRef.current = engine;
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
 
   const handleSnapshot = useCallback((next: EngineDiagnosticsSnapshot) => {
     setSnapshot(next);
@@ -119,16 +122,23 @@ export function App() {
     });
   }, [systemReducedMotion]);
 
-  const handleToggleDiagnostics = useCallback(() => {
-    setDiagnosticsOverride((prev) => {
-      const current = prev ?? (import.meta.env.DEV && isWideDesktop);
-      return !current;
-    });
-  }, [isWideDesktop]);
+  const handleToggleControls = useCallback(() => {
+    setControlsVisible((prev) => !prev);
+  }, []);
 
   const handleJumpToChapter = useCallback((chapterId: string) => {
     engineRef.current?.jumpToChapter(chapterId);
   }, []);
+
+  const handleScrubProgress = useCallback((progress: number) => {
+    engineRef.current?.jumpToProgress(progress);
+  }, []);
+
+  const handleToggleAutoPlay = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setAutoPlaying(!snapshot.isAutoPlaying);
+  }, [snapshot.isAutoPlaying]);
 
   const handleReplay = useCallback(() => {
     engineRef.current?.replayFromStart();
@@ -142,6 +152,53 @@ export function App() {
     engineRef.current?.setQualityMode(mode);
   }, []);
 
+  const handleAddLocalFiles = useCallback(
+    async (files: FileList) => {
+      const engine = engineRef.current;
+      if (!engine) return { addedCount: 0, errors: ['Engine is not initialized.'] };
+      const res = await engine.addLocalPhotos(files);
+      syncPhotoMetadata(engine);
+      return res;
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleReplacePhoto = useCallback(
+    async (index: number, file: File) => {
+      const engine = engineRef.current;
+      if (!engine) return { addedCount: 0, errors: ['Engine is not initialized.'] };
+      const res = await engine.replacePhotoAt(index, file);
+      syncPhotoMetadata(engine);
+      return res;
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleRemovePhoto = useCallback(
+    (index: number) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.removePhotoAt(index);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleResetDefaults = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.resetToSyntheticDefaults();
+    syncPhotoMetadata(engine);
+  }, [syncPhotoMetadata]);
+
+  const handleAssignSlot = useCallback((slot: 0 | 1 | 2, photoIndex: number) => {
+    engineRef.current?.setSlotPhotoIndex(slot, photoIndex);
+  }, []);
+
+  const handleUpdateTuning = useCallback((patch: Partial<Gate2TuningParams>) => {
+    engineRef.current?.updateTuning(patch);
+  }, []);
+
   return (
     <>
       <ExperienceCanvas
@@ -152,13 +209,16 @@ export function App() {
       />
 
       <NarrativeOverlay
-        chapters={GATE1_CHAPTERS}
+        chapters={GATE2_CHAPTERS}
         activeChapterIndex={snapshot.timeline.activeChapterIndex}
         visualProgress={snapshot.timeline.visualProgress}
+        activeSharpSlot={snapshot.activeSharpSlot}
         reducedMotion={effectiveReducedMotion}
-        diagnosticsVisible={diagnosticsVisible}
+        isAutoPlaying={snapshot.isAutoPlaying}
+        controlsVisible={controlsVisible}
         onToggleReducedMotion={handleToggleReducedMotion}
-        onToggleDiagnostics={handleToggleDiagnostics}
+        onToggleControls={handleToggleControls}
+        onToggleAutoPlay={handleToggleAutoPlay}
         onJumpToChapter={handleJumpToChapter}
         onReplay={handleReplay}
         onAccessibleTap={handleAccessibleTap}
@@ -166,9 +226,19 @@ export function App() {
 
       <DevDiagnosticsPanel
         snapshot={snapshot}
-        visible={diagnosticsVisible}
-        onHide={() => setDiagnosticsOverride(false)}
+        photos={photos}
+        visible={controlsVisible}
+        onHide={() => setControlsVisible(false)}
         onQualityModeChange={handleQualityModeChange}
+        onAddLocalFiles={handleAddLocalFiles}
+        onReplacePhoto={handleReplacePhoto}
+        onRemovePhoto={handleRemovePhoto}
+        onResetDefaults={handleResetDefaults}
+        onAssignSlot={handleAssignSlot}
+        onScrubProgress={handleScrubProgress}
+        onToggleAutoPlay={handleToggleAutoPlay}
+        onReplay={handleReplay}
+        onUpdateTuning={handleUpdateTuning}
       />
     </>
   );

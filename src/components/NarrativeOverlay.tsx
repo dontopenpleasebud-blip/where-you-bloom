@@ -1,42 +1,51 @@
-import type { ChapterDefinition } from '../engine/types.ts';
+import type {
+  ChapterDefinition,
+  PhotoSlotId,
+} from '../engine/types.ts';
 
 export interface NarrativeOverlayProps {
   chapters: readonly ChapterDefinition[];
   activeChapterIndex: number;
   visualProgress: number;
+  activeSharpSlot: PhotoSlotId | null;
   reducedMotion: boolean;
-  diagnosticsVisible: boolean;
+  isAutoPlaying: boolean;
+  controlsVisible: boolean;
   onToggleReducedMotion: () => void;
-  onToggleDiagnostics: () => void;
+  onToggleControls: () => void;
+  onToggleAutoPlay: () => void;
   onJumpToChapter: (chapterId: string) => void;
   onReplay: () => void;
   onAccessibleTap: () => void;
 }
 
 /**
- * Accessible semantic HTML overlay driving native browser scroll progress
- * across temporary Gate 1 calibration chapters.
+ * Minimal, photography-first semantic HTML overlay driving native browser scroll
+ * across Gate 2 chapters without obscuring portrait subjects.
  */
 export function NarrativeOverlay({
   chapters,
   activeChapterIndex,
   visualProgress,
+  activeSharpSlot,
   reducedMotion,
-  diagnosticsVisible,
+  isAutoPlaying,
+  controlsVisible,
   onToggleReducedMotion,
-  onToggleDiagnostics,
+  onToggleControls,
+  onToggleAutoPlay,
   onJumpToChapter,
   onReplay,
   onAccessibleTap,
 }: NarrativeOverlayProps) {
   const progressPercent = Math.round(visualProgress * 100);
-  const firstChapter = chapters[0];
-  const middleChapters = chapters.slice(1, -1);
-  const lastChapter = chapters[chapters.length - 1];
+  const currentChapter = chapters[activeChapterIndex] ?? chapters[0];
+  const isOpening = activeChapterIndex === 0;
+  const isEnd = activeChapterIndex === chapters.length - 1;
 
   return (
     <div className="experience-shell">
-      <a className="skip-link" href="#gate1-end">
+      <a className="skip-link" href="#gate2-end">
         Skip to end controls
       </a>
 
@@ -44,7 +53,8 @@ export function NarrativeOverlay({
         <div className="shell-header__brand">
           <span className="shell-header__title">Where You Bloom</span>
           <span className="shell-header__tag">
-            Gate 1 development shell ({progressPercent}%)
+            Gate 2 living portraits · {progressPercent}%
+            {activeSharpSlot ? ` · Portrait ${activeSharpSlot}` : ''}
           </span>
         </div>
 
@@ -69,19 +79,19 @@ export function NarrativeOverlay({
 
           <button
             type="button"
-            className={`shell-button ${diagnosticsVisible ? 'shell-button--active' : ''}`}
-            onClick={onToggleDiagnostics}
-            aria-expanded={diagnosticsVisible}
-            aria-controls="gate1-diagnostics-panel"
+            className={`shell-button ${controlsVisible ? 'shell-button--active' : ''}`}
+            onClick={onToggleControls}
+            aria-expanded={controlsVisible}
+            aria-controls="gate2-controls-drawer"
           >
-            {diagnosticsVisible ? 'Hide stats' : 'Stats'}
+            {controlsVisible ? 'Hide controls' : 'Controls'}
           </button>
         </div>
       </header>
 
       <nav
         className="chapter-rail"
-        aria-label="Gate 1 calibration chapters"
+        aria-label="Portrait timeline chapters"
         data-ui-interactive="true"
       >
         {chapters.map((chapter) => {
@@ -100,118 +110,77 @@ export function NarrativeOverlay({
         })}
       </nav>
 
-      <main className="narrative-main" id="main-content">
-        {firstChapter && (
-          <section
-            className="chapter-section chapter-section--hero"
-            aria-labelledby={`chapter-title-${firstChapter.id}`}
-            data-chapter-id={firstChapter.id}
-          >
-            <div className="chapter-card">
-              <p className="chapter-label">
-                {firstChapter.label} · Temporary placeholder
-              </p>
-              <h1
-                className="chapter-heading"
-                id={`chapter-title-${firstChapter.id}`}
-              >
-                {firstChapter.title}
-              </h1>
-              <p className="chapter-copy">{firstChapter.subtitle}</p>
-              <div className="chapter-actions" data-ui-interactive="true">
-                <button
-                  type="button"
-                  className="shell-button shell-button--primary"
-                  onClick={() =>
-                    onJumpToChapter(middleChapters[0]?.id ?? lastChapter?.id ?? 'arrival')
-                  }
-                >
-                  Begin calibration scroll
-                </button>
-                <button
-                  type="button"
-                  className="shell-button"
-                  onClick={onAccessibleTap}
-                >
-                  Pulse atmosphere
-                </button>
-              </div>
-              <p className="hero-scroll-hint">
-                Scroll naturally forward or backward. Scrolling never triggers tap
-                disturbances; only stationary taps or Pulse ripple the particles.
-              </p>
-            </div>
-          </section>
-        )}
-
-        {middleChapters.map((chapter) => (
+      {/* Native scroll milestones driving 0..1 progress */}
+      <main className="narrative-track" id="main-content">
+        {chapters.map((chapter, idx) => (
           <section
             key={chapter.id}
-            className="chapter-section"
-            aria-labelledby={`chapter-title-${chapter.id}`}
+            id={idx === chapters.length - 1 ? 'gate2-end' : undefined}
+            className="narrative-milestone"
+            aria-labelledby={`milestone-heading-${chapter.id}`}
             data-chapter-id={chapter.id}
           >
-            <div className="chapter-card">
-              <p className="chapter-label">
-                {chapter.label} · Temporary placeholder
-              </p>
-              <h2
-                className="chapter-subheading"
-                id={`chapter-title-${chapter.id}`}
-              >
-                {chapter.title}
-              </h2>
-              <p className="chapter-copy">{chapter.subtitle}</p>
-            </div>
+            <h2 className="sr-only" id={`milestone-heading-${chapter.id}`}>
+              {chapter.title}
+            </h2>
           </section>
         ))}
-
-        {lastChapter && (
-          <section
-            id="gate1-end"
-            className="chapter-section"
-            aria-labelledby={`chapter-title-${lastChapter.id}`}
-            data-chapter-id={lastChapter.id}
-          >
-            <div className="chapter-card chapter-card--end">
-              <p className="chapter-label">
-                {lastChapter.label} · Temporary placeholder
-              </p>
-              <h2
-                className="chapter-subheading"
-                id={`chapter-title-${lastChapter.id}`}
-              >
-                {lastChapter.title}
-              </h2>
-              <p className="chapter-copy">{lastChapter.subtitle}</p>
-              <div className="chapter-actions" data-ui-interactive="true">
-                <button
-                  type="button"
-                  className="shell-button shell-button--primary"
-                  onClick={onReplay}
-                >
-                  Replay from start
-                </button>
-                <button
-                  type="button"
-                  className="shell-button"
-                  onClick={onAccessibleTap}
-                >
-                  Pulse atmosphere
-                </button>
-              </div>
-            </div>
-
-            <footer className="shell-footer">
-              <span>
-                Gate 1 Production Foundation — temporary geometry &amp; copy for
-                engine validation only.
-              </span>
-              <span>Native scroll · Single WebGL 2 loop · Zero external assets</span>
-            </footer>
-          </section>
-        )}
       </main>
+
+      {/* Subtle floating caption kept clear of the central portrait frame */}
+      {currentChapter && (
+        <div className="cinematic-caption" aria-live="polite">
+          <div className="cinematic-caption__inner">
+            <p className="cinematic-caption__label">{currentChapter.label}</p>
+            <h1 className="cinematic-caption__heading">{currentChapter.title}</h1>
+            <p className="cinematic-caption__copy">{currentChapter.subtitle}</p>
+
+            {(isOpening || isEnd) && (
+              <div className="cinematic-caption__actions" data-ui-interactive="true">
+                {isOpening && (
+                  <>
+                    <button
+                      type="button"
+                      className="shell-button shell-button--primary"
+                      onClick={() => onJumpToChapter(chapters[2]?.id ?? 'photo-a-rest')}
+                    >
+                      Reveal first portrait
+                    </button>
+                    {!reducedMotion && (
+                      <button
+                        type="button"
+                        className={`shell-button ${isAutoPlaying ? 'shell-button--active' : ''}`}
+                        onClick={onToggleAutoPlay}
+                      >
+                        {isAutoPlaying ? 'Pause journey' : 'Auto-preview'}
+                      </button>
+                    )}
+                  </>
+                )}
+
+                {isEnd && (
+                  <>
+                    <button
+                      type="button"
+                      className="shell-button shell-button--primary"
+                      onClick={onReplay}
+                    >
+                      Replay from start
+                    </button>
+                    <button
+                      type="button"
+                      className="shell-button"
+                      onClick={onAccessibleTap}
+                    >
+                      Pulse portrait
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

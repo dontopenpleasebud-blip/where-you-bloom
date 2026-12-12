@@ -3,10 +3,10 @@ Mark [x] only after the gate has been reviewed and approved by the user. Prototy
 
 - [x] 01 Creative vision — agreed direction, photo-centered story; production specifications prepared.
 - [ ] 02 Initial laboratory validation — prior prototypes inform design; archive/reference only, no production dependency.
-- [ ] 03 Interaction correction and photo clarity — production regression tests and real phone approval.
+- [ ] 03 Interaction correction and photo clarity — production regression tests and real phone approval *(unit & desktop Chromium regression checks complete; awaiting real physical phone approval)*.
 - [x] 04 Production graphics engine — Gate 1: persistent renderer, native scroll, lifecycle, quality fallback (user reviewed and accepted).
-- [ ] 05 Advanced particle engine — Gate 2: photo A/B GPU reconstruction and tap recovery (also validates 03).
-- [ ] 06 Living environment engine — Gate 2/3: adaptive palette, spatial depth, synchronized transitions.
+- [ ] 05 Advanced particle engine — Gate 2: photo A/B/C GPU reconstruction, vortex, sharp surface, and tap recovery *(implemented & desktop-verified; awaiting user visual & physical-device review before marking accepted)*.
+- [ ] 06 Living environment engine — Gate 2/3: adaptive palette, spatial depth, synchronized transitions *(photo-adaptive linear palette & layered dust implemented for Gate 2; awaiting user review and Gate 3 botanical expansion)*.
 - [ ] 07 Living 3D flower — Gate 3: solid procedural petals, reversible bloom and organic movement.
 - [ ] 08 Continuous geometry transformations — Gate 3: photo → particles → real flower → photo.
 - [ ] 09 Interactive 3D photo universe — Gate 4: spatial memories and scoped interaction.

@@ -71,6 +71,12 @@ export class TapClassifier {
     this.config = { ...DEFAULT_GESTURE_CONFIG, ...config };
   }
 
+  public setRecoveryDuration(seconds: number): void {
+    const safeSec = Math.max(0.35, Math.min(5.0, seconds));
+    // Calibrated so disturbance reaches ~0.04 at the chosen recovery duration.
+    this.config.disturbanceDecayRate = 3.2 / safeSec;
+  }
+
   public getConfig(): GestureConfig {
     return this.config;
   }

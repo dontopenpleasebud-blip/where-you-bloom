@@ -1,5 +1,5 @@
 import {
-  GATE1_CHAPTERS,
+  GATE2_CHAPTERS,
   type ChapterDefinition,
   type TimelineState,
 } from './types.ts';
@@ -36,8 +36,8 @@ export class TimelineDirector {
   private chapterProgress = 0;
 
   constructor(options: TimelineDirectorOptions = {}) {
-    this.chapters = options.chapters ?? GATE1_CHAPTERS;
-    this.dampingRate = options.dampingRate ?? 7.5;
+    this.chapters = options.chapters ?? GATE2_CHAPTERS;
+    this.dampingRate = options.dampingRate ?? 10.5;
     this.settleEpsilon = options.settleEpsilon ?? 0.00008;
     this.reducedMotion = options.reducedMotion ?? false;
     this.recomputeChapter(0);
@@ -131,6 +131,9 @@ export class TimelineDirector {
   public getChapterCenterProgress(chapterId: string): number {
     const found = this.chapters.find((chapter) => chapter.id === chapterId);
     if (!found) return 0;
+    if (typeof found.restingProgress === 'number') {
+      return clamp01(found.restingProgress);
+    }
     if (found.index === 0) return 0;
     if (found.index === this.chapters.length - 1) return Math.min(1, found.start + 0.04);
     return (found.start + found.end) * 0.5;

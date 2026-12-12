@@ -302,5 +302,9 @@ describe('TapClassifier gesture contract', () => {
     classifier.updateDisturbance(0.05, 1110);
     const afterScrollSuppress = classifier.getSnapshot(1110).disturbanceStrength;
     assert.ok(afterScrollSuppress < afterQuietDecay * 0.75);
+
+    // Configurable recovery duration updates decay rate cleanly
+    classifier.setRecoveryDuration(0.5);
+    assert.ok(classifier.getConfig().disturbanceDecayRate > 5.0);
   });
 });

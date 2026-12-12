@@ -127,6 +127,10 @@ export class InteractionManager {
     });
   }
 
+  public setRecoveryDuration(seconds: number): void {
+    this.classifier.setRecoveryDuration(seconds);
+  }
+
   public triggerKeyboardTap(ndcX = 0, ndcY = 0): GestureDecision {
     const rect = this.targetElement.getBoundingClientRect();
     const decision = this.classifier.triggerKeyboardTap(

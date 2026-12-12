@@ -2,18 +2,34 @@ import * as THREE from 'three';
 import { clamp01 } from './TimelineDirector.ts';
 import type { CameraPose } from './types.ts';
 
+export interface CameraUpdateInput {
+  visualProgress: number;
+  elapsedSeconds: number;
+  hoverX: number;
+  hoverY: number;
+  reducedMotion: boolean;
+  planeWidth: number;
+  planeHeight: number;
+  vortexEnergy: number;
+  restingCalmness: number;
+}
+
 /**
  * Controls the single persistent PerspectiveCamera across the timeline,
- * adapting field-of-view and framing cleanly across portrait and landscape viewports.
+ * framing both portrait and landscape photographs cleanly across mobile and desktop
+ * while adding gentle spatial depth during particle transformations.
  */
 export class CameraDirector {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly lookAtTarget = new THREE.Vector3(0, 0, 0);
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly ndcPointer = new THREE.Vector2();
+  private readonly portraitPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
   private aspect = 16 / 9;
 
   constructor() {
-    this.camera = new THREE.PerspectiveCamera(42, this.aspect, 0.1, 80);
-    this.camera.position.set(0, 0.25, 6.2);
+    this.camera = new THREE.PerspectiveCamera(42, this.aspect, 0.1, 90);
+    this.camera.position.set(0, 0, 6.5);
     this.camera.lookAt(this.lookAtTarget);
   }
 
@@ -31,49 +47,70 @@ export class CameraDirector {
   }
 
   /**
-   * Computes and applies reversible camera framing from visual progress,
-   * elapsed ambient time, and subtle desktop pointer parallax.
+   * Projects normalized device coordinates (-1..+1) onto the active z=0 portrait plane
+   * using the live camera frustum.
    */
-  public update(
-    visualProgress: number,
-    elapsedSeconds: number,
-    hoverX: number,
-    hoverY: number,
-    reducedMotion: boolean,
-  ): CameraPose {
-    const p = clamp01(visualProgress);
-    const portraitPullback = this.aspect < 0.85 ? (0.85 - this.aspect) * 2.5 : 0;
+  public projectNdcToPlaneZ0(
+    ndcX: number,
+    ndcY: number,
+    out: THREE.Vector3,
+  ): THREE.Vector3 {
+    this.ndcPointer.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.ndcPointer, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.portraitPlane, out);
+    if (!hit) {
+      out.set(ndcX * 1.4, ndcY * 1.1, 0);
+    }
+    return out;
+  }
 
-    // Smooth reversible orbital arc across the five calibration chapters.
-    const orbitAngle = -0.34 + p * 1.48;
-    const radialBreath = Math.sin(p * Math.PI) * 0.85;
-    const radius = 6.9 - radialBreath + portraitPullback;
+  public update(input: CameraUpdateInput): CameraPose {
+    const p = clamp01(input.visualProgress);
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const tanHalfV = Math.tan(vFovRad * 0.5);
+    const tanHalfH = tanHalfV * Math.max(0.3, this.aspect);
 
-    const baseX = Math.sin(orbitAngle) * radius * 0.52;
-    const baseZ = Math.cos(orbitAngle) * radius;
-    const baseY = 0.24 + Math.sin(p * Math.PI * 1.35 - 0.35) * 0.65;
+    // Reserve breathing room for header/caption margins without clipping portraits.
+    const fillRatioV = this.aspect < 0.75 ? 0.62 : 0.7;
+    const fillRatioH = this.aspect < 0.75 ? 0.84 : 0.78;
 
-    const idleScale = reducedMotion ? 0 : 1;
-    const idleX = Math.sin(elapsedSeconds * 0.32) * 0.08 * idleScale;
-    const idleY = Math.cos(elapsedSeconds * 0.24) * 0.06 * idleScale;
+    const distForH = (input.planeHeight * 0.5) / (tanHalfV * fillRatioV);
+    const distForW = (input.planeWidth * 0.5) / (tanHalfH * fillRatioH);
+    const baseDist = Math.max(4.6, distForH, distForW);
 
-    const parallaxX = hoverX * 0.24 * idleScale;
-    const parallaxY = hoverY * 0.15 * idleScale;
+    const motionScale = input.reducedMotion ? 0 : 1;
+    // Calm down hover & orbital motion smoothly when a sharp portrait is resting.
+    const transitFreedom = 1 - input.restingCalmness * 0.82;
+    const vortexOrbit = input.vortexEnergy * motionScale;
 
-    // Offset look-at subtly so the sculpture clears left-side desktop cards and bottom mobile cards.
-    const desktopLeftOffset = this.aspect >= 1.2 ? -0.5 : 0;
-    const portraitVerticalLift =
-      this.aspect < 0.7 ? -0.58 : this.aspect < 0.85 ? -0.36 : 0;
-    const targetX = desktopLeftOffset + Math.sin(p * Math.PI * 2.0) * 0.1;
-    const targetY = portraitVerticalLift;
+    const orbitX =
+      Math.sin(p * Math.PI * 3.0) * 0.68 * vortexOrbit +
+      Math.sin(input.elapsedSeconds * 0.28) * 0.05 * motionScale * transitFreedom;
+    const orbitY =
+      Math.cos(p * Math.PI * 2.2) * 0.24 * vortexOrbit +
+      Math.cos(input.elapsedSeconds * 0.22) * 0.035 * motionScale * transitFreedom;
+    const orbitZ =
+      -0.38 * vortexOrbit +
+      Math.sin(p * Math.PI) * 0.14 * transitFreedom * motionScale;
+
+    const parallaxX = input.hoverX * 0.16 * motionScale * transitFreedom;
+    const parallaxY = input.hoverY * 0.1 * motionScale * transitFreedom;
+
+    // Slight upward framing lift on narrow portrait screens leaves clean space for bottom caption.
+    const portraitLiftY = this.aspect < 0.75 ? -0.14 : -0.03;
 
     this.camera.position.set(
-      baseX + idleX + parallaxX,
-      baseY + idleY + parallaxY,
-      baseZ,
+      orbitX + parallaxX,
+      orbitY + parallaxY + portraitLiftY * 0.35,
+      baseDist + orbitZ,
     );
-    this.lookAtTarget.set(targetX + parallaxX * 0.25, targetY + parallaxY * 0.2, 0);
+    this.lookAtTarget.set(
+      parallaxX * 0.22,
+      portraitLiftY + parallaxY * 0.18,
+      0,
+    );
     this.camera.lookAt(this.lookAtTarget);
+    this.camera.updateMatrixWorld();
 
     return {
       positionX: this.camera.position.x,
@@ -87,9 +124,8 @@ export class CameraDirector {
   }
 
   private computeResponsiveFov(aspect: number): number {
-    if (aspect >= 1.0) return 42;
-    // Widen vertically on narrow portrait viewports so horizontal sculpture width never clips.
+    if (aspect >= 1.0) return 40;
     const t = clamp01((1.0 - aspect) / 0.55);
-    return 42 + t * 12;
+    return 40 + t * 10;
   }
 }
