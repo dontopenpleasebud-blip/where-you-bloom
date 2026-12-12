@@ -334,9 +334,10 @@ body {
 
 .cinematic-caption__inner {
   max-width: 34rem;
+  padding-bottom: 0.35rem;
   opacity: var(--chapter-reveal, 1);
   transform: translate3d(0, var(--chapter-shift, 0px), 0);
-  clip-path: inset(0 0 calc((1 - var(--chapter-reveal, 1)) * 28%) 0);
+  clip-path: inset(0 0 calc((1 - var(--chapter-reveal, 1)) * 10%) 0);
   will-change: transform, opacity;
   transition:
     opacity 220ms var(--ease-out-expo),
@@ -569,6 +570,21 @@ body {
   font-size: 0.71rem;
   color: var(--color-blush-muted);
   line-height: 1.4;
+}
+
+.dev-caption-input {
+  width: 100%;
+  padding: 0.28rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid rgba(246, 239, 230, 0.16);
+  background: rgba(8, 4, 12, 0.58);
+  color: var(--color-ivory);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+}
+
+.focus-bar__title {
+  font-size: clamp(1.25rem, 2.8vw, 1.9rem);
 }
 
 .dev-error {

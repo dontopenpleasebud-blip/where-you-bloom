@@ -227,7 +227,7 @@ const PETAL_FRAGMENT_SHADER = /* glsl */ `
 
     litColor += uRimLightColor * (uTapStrength * 0.12 * smoothstep(0.45, 1.0, v));
 
-    float detachFade = 1.0 - smoothstep(0.86, 1.0, vDetach) * 0.85;
+    float detachFade = 1.0 - smoothstep(0.68, 1.0, vDetach);
     float alpha = clamp(uOpacity * detachFade, 0.0, 1.0);
 
     gl_FragColor = vec4(litColor, alpha);

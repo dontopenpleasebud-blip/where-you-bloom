@@ -1,19 +1,33 @@
 import * as THREE from 'three';
+import {
+  reorderCollectionItems,
+  resolveCollectionSequencePlan,
+  type CollectionSequencePlan,
+} from './CollectionState.ts';
 import { extractPhotoPalette } from './PaletteExtractor.ts';
 import { samplePhotoToParticles } from './PhotoSampler.ts';
 import { createSyntheticDefaultPhotos } from './SyntheticPhotos.ts';
-import type { PhotoMetadata, SampledPhotoData } from './types.ts';
+import type {
+  PaletteOverrideMode,
+  PhotoMetadata,
+  SampledPhotoData,
+} from './types.ts';
 
 export const MAX_LOADED_PHOTOS = 15;
 const MAX_FILE_SIZE_BYTES = 32 * 1024 * 1024;
 const MAX_DISPLAY_DIM = 1440;
 const MAX_SAMPLING_DIM = 320;
+const ATLAS_COLS = 4;
+const ATLAS_ROWS = 4;
+const ATLAS_CELL_SIZE = 256;
 
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|webp|avif|gif)$/i;
 
 export interface LoadedPhotoRecord {
   id: string;
   label: string;
+  caption: string;
+  envOverride: PaletteOverrideMode | null;
   sourceType: 'synthetic' | 'local-file';
   width: number;
   height: number;
@@ -29,6 +43,13 @@ export interface LoadedPhotoRecord {
 export interface PhotoLoadResult {
   addedCount: number;
   errors: string[];
+}
+
+export interface TileAtlasInfo {
+  texture: THREE.CanvasTexture;
+  cols: number;
+  rows: number;
+  cellCount: number;
 }
 
 function isSupportedImageFile(file: File): boolean {
@@ -122,11 +143,16 @@ async function decodeFileToBoundedCanvases(file: File): Promise<{
 }
 
 /**
- * Manages synthetic default demonstrations and locally-selected private photographs
- * without uploading, bundling, or leaking image bytes.
+ * Manages the dynamic 1..15 photo collection, local File API decoding, reordering,
+ * hero/mosaic target assignment, bounded GPU texture lifecycle, and packed 4×4 tile atlas.
  */
 export class AssetManager {
   private records: LoadedPhotoRecord[] = [];
+  private heroPhotoId: string | null = null;
+  private mosaicTargetId: string | null = null;
+  private tileAtlasCanvas: HTMLCanvasElement | null = null;
+  private tileAtlasTexture: THREE.CanvasTexture | null = null;
+  private tileAtlasDirty = true;
   private localSequence = 0;
   private disposed = false;
 
@@ -139,18 +165,39 @@ export class AssetManager {
     const defaults = createSyntheticDefaultPhotos();
     this.records = defaults.map((item) => ({
       ...item,
+      envOverride: null,
       texture: null,
     }));
+    this.heroPhotoId = this.records[this.records.length - 1]?.id ?? null;
+    this.mosaicTargetId = this.heroPhotoId;
+    this.tileAtlasDirty = true;
   }
 
   public getPhotoCount(): number {
     return this.records.length;
   }
 
+  public getRecords(): readonly LoadedPhotoRecord[] {
+    return this.records;
+  }
+
+  public getSequencePlan(): CollectionSequencePlan {
+    return resolveCollectionSequencePlan(
+      this.records,
+      this.heroPhotoId,
+      this.mosaicTargetId,
+    );
+  }
+
   public getMetadataList(): PhotoMetadata[] {
+    const plan = this.getSequencePlan();
     return this.records.map((r) => ({
       id: r.id,
       label: r.label,
+      caption: r.caption,
+      envOverride: r.envOverride,
+      isHero: r.id === plan.heroId,
+      isMosaicTarget: r.id === plan.mosaicTargetId,
       sourceType: r.sourceType,
       width: r.width,
       height: r.height,
@@ -159,11 +206,55 @@ export class AssetManager {
     }));
   }
 
+  public setHeroPhoto(id: string): void {
+    if (this.records.some((r) => r.id === id)) {
+      this.heroPhotoId = id;
+    }
+  }
+
+  public setMosaicTarget(id: string): void {
+    if (this.records.some((r) => r.id === id)) {
+      this.mosaicTargetId = id;
+    }
+  }
+
+  public setPhotoCaption(id: string, caption: string): void {
+    const entry = this.records.find((r) => r.id === id);
+    if (entry) {
+      entry.caption = caption.slice(0, 120);
+    }
+  }
+
+  public setPhotoEnvOverride(id: string, mode: PaletteOverrideMode | null): void {
+    const entry = this.records.find((r) => r.id === id);
+    if (entry) {
+      entry.envOverride = mode;
+    }
+  }
+
+  public reorderPhoto(fromIndex: number, toIndex: number): boolean {
+    if (
+      fromIndex < 0 ||
+      fromIndex >= this.records.length ||
+      toIndex < 0 ||
+      toIndex >= this.records.length ||
+      fromIndex === toIndex
+    ) {
+      return false;
+    }
+    this.records = reorderCollectionItems(this.records, fromIndex, toIndex);
+    this.tileAtlasDirty = true;
+    return true;
+  }
+
   /**
    * Decodes and adds user-selected local files (browser File API only, never uploaded).
-   * If currently showing only synthetic defaults, replaces defaults with the user's photos.
    */
-  public async addLocalFiles(files: FileList | readonly File[]): Promise<PhotoLoadResult> {
+  public async addLocalFiles(
+    files: FileList | readonly File[],
+    onProgress?: (loaded: number, total: number) => void,
+    replaceExisting = false,
+  ): Promise<PhotoLoadResult> {
     const fileArray = Array.from(files);
     const errors: string[] = [];
     let addedCount = 0;
@@ -172,12 +263,17 @@ export class AssetManager {
       return { addedCount: 0, errors: [] };
     }
 
-    const usingOnlySynthetic = this.records.every((r) => r.sourceType === 'synthetic');
+    const shouldReplaceAll =
+      replaceExisting || this.records.every((r) => r.sourceType === 'synthetic');
     const nextLocalRecords: LoadedPhotoRecord[] = [];
+    const total = fileArray.length;
 
-    for (const file of fileArray) {
+    for (let i = 0; i < total; i++) {
+      const file = fileArray[i];
+      onProgress?.(i, total);
+
       const currentTotal =
-        (usingOnlySynthetic ? 0 : this.records.length) + nextLocalRecords.length;
+        (shouldReplaceAll ? 0 : this.records.length) + nextLocalRecords.length;
       if (currentTotal >= MAX_LOADED_PHOTOS) {
         errors.push(`Maximum of ${MAX_LOADED_PHOTOS} photographs reached.`);
         break;
@@ -206,8 +302,10 @@ export class AssetManager {
 
         nextLocalRecords.push({
           id: `local-${this.localSequence}`,
-          // Privacy-preserving label (never logs or exposes original disk path or private filename).
+          // Privacy-preserving label (never logs or exposes original disk path or filename).
           label: `Local Photo #${this.localSequence} (${decoded.width}×${decoded.height})`,
+          caption: '',
+          envOverride: null,
           sourceType: 'local-file',
           width: decoded.width,
           height: decoded.height,
@@ -224,14 +322,18 @@ export class AssetManager {
         errors.push('One selected image could not be decoded.');
       }
     }
+    onProgress?.(total, total);
 
     if (nextLocalRecords.length > 0) {
-      if (usingOnlySynthetic) {
+      if (shouldReplaceAll) {
         this.releaseAllTexturesAndRecords();
         this.records = nextLocalRecords;
+        this.heroPhotoId = this.records[this.records.length - 1]?.id ?? null;
+        this.mosaicTargetId = this.heroPhotoId;
       } else {
         this.records.push(...nextLocalRecords);
       }
+      this.tileAtlasDirty = true;
     }
 
     return { addedCount, errors };
@@ -257,12 +359,17 @@ export class AssetManager {
       });
 
       const old = this.records[index];
+      const wasHero = old.id === this.heroPhotoId;
+      const wasMosaicTarget = old.id === this.mosaicTargetId;
       old.texture?.dispose();
       old.texture = null;
 
+      const nextId = `local-${this.localSequence}`;
       this.records[index] = {
-        id: `local-${this.localSequence}`,
+        id: nextId,
         label: `Local Photo #${this.localSequence} (${decoded.width}×${decoded.height})`,
+        caption: old.caption,
+        envOverride: old.envOverride,
         sourceType: 'local-file',
         width: decoded.width,
         height: decoded.height,
@@ -274,6 +381,9 @@ export class AssetManager {
         palette,
         texture: null,
       };
+      if (wasHero) this.heroPhotoId = nextId;
+      if (wasMosaicTarget) this.mosaicTargetId = nextId;
+      this.tileAtlasDirty = true;
       return { addedCount: 1, errors: [] };
     } catch {
       return { addedCount: 0, errors: ['Replacement image could not be decoded.'] };
@@ -286,6 +396,14 @@ export class AssetManager {
     removed?.texture?.dispose();
     if (this.records.length === 0) {
       this.loadSyntheticDefaults();
+    } else {
+      if (removed?.id === this.heroPhotoId) {
+        this.heroPhotoId = this.records[this.records.length - 1]?.id ?? null;
+      }
+      if (removed?.id === this.mosaicTargetId) {
+        this.mosaicTargetId = this.heroPhotoId;
+      }
+      this.tileAtlasDirty = true;
     }
     return true;
   }
@@ -308,15 +426,90 @@ export class AssetManager {
   }
 
   /**
-   * Invalidates existing WebGL texture objects after context loss so they are cleanly
-   * re-uploaded from the retained bounded display canvases upon restoration.
+   * Builds/returns a single bounded 4×4 GPU texture atlas (`1024×1024`) packing
+   * aspect-fitted miniature thumbnails for up to 15 photos so MosaicEngine renders
+   * hundreds of tiles in 1 draw call without allocating 15 full-res textures.
    */
+  public getOrCreateTileAtlas(): TileAtlasInfo {
+    if (!this.tileAtlasCanvas) {
+      this.tileAtlasCanvas = document.createElement('canvas');
+      this.tileAtlasCanvas.width = ATLAS_COLS * ATLAS_CELL_SIZE;
+      this.tileAtlasCanvas.height = ATLAS_ROWS * ATLAS_CELL_SIZE;
+    }
+
+    if (this.tileAtlasDirty || !this.tileAtlasTexture) {
+      const ctx = this.tileAtlasCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#120818';
+        ctx.fillRect(0, 0, this.tileAtlasCanvas.width, this.tileAtlasCanvas.height);
+
+        const count = Math.min(MAX_LOADED_PHOTOS, this.records.length);
+        for (let i = 0; i < count; i++) {
+          const rec = this.records[i];
+          const col = i % ATLAS_COLS;
+          const row = Math.floor(i / ATLAS_COLS);
+          const dx = col * ATLAS_CELL_SIZE;
+          const dy = row * ATLAS_CELL_SIZE;
+
+          // Center-crop square thumbnail preserving orientation without stretching
+          const srcW = rec.displayCanvas.width;
+          const srcH = rec.displayCanvas.height;
+          const side = Math.min(srcW, srcH);
+          const sx = (srcW - side) * 0.5;
+          const sy = (srcH - side) * 0.5;
+          ctx.drawImage(
+            rec.displayCanvas,
+            sx,
+            sy,
+            side,
+            side,
+            dx,
+            dy,
+            ATLAS_CELL_SIZE,
+            ATLAS_CELL_SIZE,
+          );
+        }
+      }
+
+      if (!this.tileAtlasTexture) {
+        this.tileAtlasTexture = new THREE.CanvasTexture(this.tileAtlasCanvas);
+        this.tileAtlasTexture.colorSpace = THREE.SRGBColorSpace;
+        this.tileAtlasTexture.minFilter = THREE.LinearMipmapLinearFilter;
+        this.tileAtlasTexture.magFilter = THREE.LinearFilter;
+        this.tileAtlasTexture.generateMipmaps = true;
+      }
+      this.tileAtlasTexture.needsUpdate = true;
+      this.tileAtlasDirty = false;
+    }
+
+    return {
+      texture: this.tileAtlasTexture,
+      cols: ATLAS_COLS,
+      rows: ATLAS_ROWS,
+      cellCount: Math.min(MAX_LOADED_PHOTOS, this.records.length),
+    };
+  }
+
+  public releaseUnusedFullTextures(activeIndices: ReadonlySet<number>): void {
+    for (let i = 0; i < this.records.length; i++) {
+      if (!activeIndices.has(i) && this.records[i].texture) {
+        this.records[i].texture!.dispose();
+        this.records[i].texture = null;
+      }
+    }
+  }
+
   public invalidateTexturesForContextLoss(): void {
     for (const record of this.records) {
       if (record.texture) {
         record.texture.dispose();
         record.texture = null;
       }
+    }
+    if (this.tileAtlasTexture) {
+      this.tileAtlasTexture.dispose();
+      this.tileAtlasTexture = null;
+      this.tileAtlasDirty = true;
     }
   }
 
@@ -350,6 +543,11 @@ export class AssetManager {
     if (this.disposed) return;
     this.disposed = true;
     this.releaseAllTexturesAndRecords();
+    if (this.tileAtlasTexture) {
+      this.tileAtlasTexture.dispose();
+      this.tileAtlasTexture = null;
+    }
+    this.tileAtlasCanvas = null;
   }
 
   private releaseAllTexturesAndRecords(): void {
@@ -358,5 +556,6 @@ export class AssetManager {
       record.texture = null;
     }
     this.records = [];
+    this.tileAtlasDirty = true;
   }
 }

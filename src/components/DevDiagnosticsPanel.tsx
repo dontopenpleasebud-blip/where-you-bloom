@@ -1,9 +1,16 @@
 import { useRef, useState } from 'react';
 import { MAX_LOADED_PHOTOS } from '../engine/AssetManager.ts';
+import {
+  isLocalhostOrigin,
+  readImagesFromDirectoryHandle,
+  saveCachedDirectoryHandle,
+  supportsDirectoryPicker,
+} from '../engine/LocalPhotoCache.ts';
 import type {
   EngineDiagnosticsSnapshot,
   FlowerInspectionState,
   Gate2TuningParams,
+  InspectionMode,
   PaletteOverrideMode,
   PhotoMetadata,
   QualityMode,
@@ -15,16 +22,27 @@ export interface DevDiagnosticsPanelProps {
   visible: boolean;
   onHide: () => void;
   onQualityModeChange: (mode: QualityMode) => void;
-  onAddLocalFiles: (files: FileList) => Promise<{ addedCount: number; errors: string[] }>;
+  onAddLocalFiles: (
+    files: FileList | readonly File[],
+    onProgress?: (loaded: number, total: number) => void,
+    replaceExisting?: boolean,
+  ) => Promise<{ addedCount: number; errors: string[] }>;
+  reconnectFolderName?: string | null;
+  onReconnectFolder?: () => Promise<void>;
   onReplacePhoto: (index: number, file: File) => Promise<{ addedCount: number; errors: string[] }>;
   onRemovePhoto: (index: number) => void;
+  onReorderPhoto: (fromIndex: number, toIndex: number) => void;
+  onSetHeroPhoto: (id: string) => void;
+  onSetMosaicTarget: (id: string) => void;
+  onSetPhotoCaption: (id: string, caption: string) => void;
+  onSetPhotoEnvOverride: (id: string, mode: PaletteOverrideMode | null) => void;
   onResetDefaults: () => void;
-  onAssignSlot: (slot: 0 | 1 | 2, photoIndex: number) => void;
   onScrubProgress: (progress: number) => void;
   onToggleAutoPlay: () => void;
   onReplay: () => void;
   onUpdateTuning: (patch: Partial<Gate2TuningParams>) => void;
   onUpdateFlowerInspection: (patch: Partial<FlowerInspectionState>) => void;
+  onSetInspectionMode: (mode: InspectionMode, progress?: number) => void;
 }
 
 const QUALITY_MODES: readonly { id: QualityMode; label: string }[] = [
@@ -35,15 +53,34 @@ const QUALITY_MODES: readonly { id: QualityMode; label: string }[] = [
 ];
 
 const PALETTE_MODES: readonly { id: PaletteOverrideMode; label: string }[] = [
-  { id: 'photo-adaptive', label: 'Photo Adaptive' },
+  { id: 'photo-adaptive', label: 'Adaptive' },
   { id: 'midnight-plum', label: 'Plum' },
   { id: 'warm-champagne', label: 'Champagne' },
   { id: 'custom', label: 'Custom' },
 ];
 
+const INSPECTION_MODES: readonly { id: InspectionMode; label: string }[] = [
+  { id: 'none', label: 'Story' },
+  { id: 'flower', label: 'Rose' },
+  { id: 'gallery', label: 'Gallery' },
+  { id: 'mosaic', label: 'Mosaic' },
+  { id: 'crystal', label: 'Crystal' },
+  { id: 'ribbon', label: 'Ribbons' },
+];
+
+function cycleEnvOverride(current: PaletteOverrideMode | null | undefined): PaletteOverrideMode | null {
+  const order: Array<PaletteOverrideMode | null> = [
+    null,
+    'midnight-plum',
+    'warm-champagne',
+  ];
+  const idx = order.indexOf(current ?? null);
+  return order[(idx + 1) % order.length];
+}
+
 /**
- * Collapsible development panel for private local photo selection,
- * Gate 2 visual/shader tuning, playback controls, and telemetry.
+ * Collapsible development panel for managing 1..15 local photos, ordering,
+ * Hero/Mosaic assignments, isolated subsystem inspection, shader tuning, and telemetry.
  */
 export function DevDiagnosticsPanel({
   snapshot,
@@ -54,15 +91,23 @@ export function DevDiagnosticsPanel({
   onAddLocalFiles,
   onReplacePhoto,
   onRemovePhoto,
+  onReorderPhoto,
+  onSetHeroPhoto,
+  onSetMosaicTarget,
+  onSetPhotoCaption,
+  onSetPhotoEnvOverride,
   onResetDefaults,
-  onAssignSlot,
   onScrubProgress,
   onToggleAutoPlay,
   onReplay,
   onUpdateTuning,
   onUpdateFlowerInspection,
+  onSetInspectionMode,
+  reconnectFolderName,
+  onReconnectFolder,
 }: DevDiagnosticsPanelProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const replaceIndexRef = useRef<number>(0);
 
@@ -88,18 +133,108 @@ export function DevDiagnosticsPanel({
 
     setIsLoadingPhotos(true);
     setPhotoErrors([]);
-    setPhotoStatus('Decoding local photographs in browser memory…');
+    setPhotoStatus(`Decoding 0/${files.length} photographs locally…`);
     try {
-      const result = await onAddLocalFiles(files);
+      const result = await onAddLocalFiles(files, (loaded, total) => {
+        setPhotoStatus(`Decoding ${loaded}/${total} photographs locally…`);
+      });
       setPhotoErrors(result.errors);
       setPhotoStatus(
         result.addedCount > 0
-          ? `Loaded ${result.addedCount} local photograph${result.addedCount === 1 ? '' : 's'} (localhost memory only).`
+          ? `Loaded ${result.addedCount} local photograph${result.addedCount === 1 ? '' : 's'} into browser memory.`
           : '',
       );
     } finally {
       setIsLoadingPhotos(false);
       e.target.value = '';
+    }
+  };
+
+  const handleFolderSelectClick = async () => {
+    if (supportsDirectoryPicker()) {
+      try {
+        const picker = (
+          window as unknown as {
+            showDirectoryPicker: (opts?: { mode?: 'read' }) => Promise<FileSystemDirectoryHandle>;
+          }
+        ).showDirectoryPicker;
+        const dirHandle = await picker({ mode: 'read' });
+        setIsLoadingPhotos(true);
+        setPhotoErrors([]);
+        const res = await readImagesFromDirectoryHandle(dirHandle, true);
+        if (res.files.length === 0) {
+          setPhotoErrors(['No supported JPEG/PNG/WebP/AVIF images found inside that folder.']);
+          setIsLoadingPhotos(false);
+          return;
+        }
+        if (isLocalhostOrigin()) {
+          await saveCachedDirectoryHandle(dirHandle);
+        }
+        const loaded = await onAddLocalFiles(
+          res.files,
+          (done, total) => setPhotoStatus(`Decoding ${done}/${total} images from ${res.folderName}…`),
+          true,
+        );
+        setPhotoErrors(loaded.errors);
+        setPhotoStatus(
+          loaded.addedCount > 0
+            ? `Connected folder "${res.folderName}" (${loaded.addedCount} photos). Saved permission for localhost refresh.`
+            : '',
+        );
+      } catch (err) {
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          folderInputRef.current?.click();
+        }
+      } finally {
+        setIsLoadingPhotos(false);
+      }
+      return;
+    }
+    folderInputRef.current?.click();
+  };
+
+  const handleFallbackFolderInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFiles = e.target.files;
+    if (!rawFiles || rawFiles.length === 0) return;
+    const sortedImages = Array.from(rawFiles)
+      .filter((f) => /\.(jpe?g|png|webp|avif)$/i.test(f.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (sortedImages.length === 0) return;
+
+    setIsLoadingPhotos(true);
+    setPhotoErrors([]);
+    try {
+      const result = await onAddLocalFiles(
+        sortedImages,
+        (done, total) => setPhotoStatus(`Decoding ${done}/${total} folder photographs…`),
+        true,
+      );
+      setPhotoErrors(result.errors);
+      setPhotoStatus(
+        result.addedCount > 0 ? `Loaded ${result.addedCount} sorted photographs from folder.` : '',
+      );
+    } finally {
+      setIsLoadingPhotos(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDropPhotos = async (e: React.DragEvent<HTMLElement>) => {
+    if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    const sorted = Array.from(e.dataTransfer.files).sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { numeric: true }),
+    );
+    setIsLoadingPhotos(true);
+    setPhotoErrors([]);
+    try {
+      const result = await onAddLocalFiles(sorted, (done, total) =>
+        setPhotoStatus(`Decoding ${done}/${total} dropped photographs…`),
+      );
+      setPhotoErrors(result.errors);
+      setPhotoStatus(result.addedCount > 0 ? `Loaded ${result.addedCount} dropped photographs.` : '');
+    } finally {
+      setIsLoadingPhotos(false);
     }
   };
 
@@ -125,6 +260,8 @@ export function DevDiagnosticsPanel({
       className="dev-drawer"
       aria-label="Development controls and diagnostics"
       data-ui-interactive="true"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => void handleDropPhotos(e)}
     >
       <div className="dev-drawer__header">
         <h2 className="dev-drawer__title">Developer Controls &amp; Telemetry</h2>
@@ -139,13 +276,13 @@ export function DevDiagnosticsPanel({
       </div>
 
       <div className="dev-drawer__body">
-        {/* 1. Local Private Photo Loader */}
+        {/* 1. Dynamic Photo Collection Manager */}
         <section className="dev-section">
           <h3 className="dev-section__title">
-            Local Photographs ({photos.length}/{MAX_LOADED_PHOTOS})
+            Photo Collection ({photos.length}/{MAX_LOADED_PHOTOS})
           </h3>
           <p className="dev-note">
-            Files decode locally in browser memory only. Never uploaded or persisted.
+            Local File API only. Never uploaded, committed, or persisted.
           </p>
 
           <input
@@ -156,6 +293,16 @@ export function DevDiagnosticsPanel({
             className="sr-only"
             onChange={handleFileSelection}
             aria-label="Choose local photograph files"
+          />
+          <input
+            ref={folderInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            multiple
+            {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+            className="sr-only"
+            onChange={handleFallbackFolderInput}
+            aria-label="Choose local photograph folder"
           />
           <input
             ref={replaceInputRef}
@@ -171,10 +318,28 @@ export function DevDiagnosticsPanel({
               type="button"
               className="dev-chip dev-chip--active"
               disabled={isLoadingPhotos}
+              onClick={() => void handleFolderSelectClick()}
+            >
+              {isLoadingPhotos ? 'Decoding…' : 'Load test-photos folder'}
+            </button>
+            <button
+              type="button"
+              className="dev-chip"
+              disabled={isLoadingPhotos}
               onClick={() => fileInputRef.current?.click()}
             >
-              {isLoadingPhotos ? 'Decoding…' : 'Select local photos'}
+              Select files
             </button>
+            {reconnectFolderName && onReconnectFolder && (
+              <button
+                type="button"
+                className="dev-chip dev-chip--active"
+                disabled={isLoadingPhotos}
+                onClick={() => void onReconnectFolder()}
+              >
+                Reconnect {reconnectFolderName}
+              </button>
+            )}
             <button
               type="button"
               className="dev-chip"
@@ -182,10 +347,10 @@ export function DevDiagnosticsPanel({
               onClick={() => {
                 onResetDefaults();
                 setPhotoErrors([]);
-                setPhotoStatus('Restored synthetic demonstration studies.');
+                setPhotoStatus('Restored 7 synthetic demonstration studies.');
               }}
             >
-              Use synthetic studies
+              Use 7 synthetic studies
             </button>
           </div>
 
@@ -197,76 +362,134 @@ export function DevDiagnosticsPanel({
           ))}
 
           <div className="dev-photo-list">
-            {photos.map((photo, idx) => {
-              const isA = snapshot.activeSlotIndices[0] === idx;
-              const isB = snapshot.activeSlotIndices[1] === idx;
-              const isC = snapshot.activeSlotIndices[2] === idx;
-              return (
-                <div key={photo.id} className="dev-photo-item">
-                  <div className="dev-photo-item__top">
-                    <span className="dev-photo-item__label" title={photo.label}>
-                      {photo.label}
-                    </span>
-                    <span className="dev-photo-item__swatches" aria-hidden="true">
-                      <span
-                        className="dev-swatch"
-                        style={{ backgroundColor: photo.palette.dominantHex }}
-                      />
-                      <span
-                        className="dev-swatch"
-                        style={{ backgroundColor: photo.palette.accentHex }}
-                      />
-                    </span>
-                  </div>
-                  <div className="dev-row">
-                    <button
-                      type="button"
-                      className={`dev-chip ${isA ? 'dev-chip--active' : ''}`}
-                      onClick={() => onAssignSlot(0, idx)}
-                    >
-                      Slot I
-                    </button>
-                    <button
-                      type="button"
-                      className={`dev-chip ${isB ? 'dev-chip--active' : ''}`}
-                      onClick={() => onAssignSlot(1, idx)}
-                    >
-                      Slot II
-                    </button>
-                    <button
-                      type="button"
-                      className={`dev-chip ${isC ? 'dev-chip--active' : ''}`}
-                      onClick={() => onAssignSlot(2, idx)}
-                    >
-                      Slot III
-                    </button>
+            {photos.map((photo, idx) => (
+              <div key={photo.id} className="dev-photo-item">
+                <div className="dev-photo-item__top">
+                  <span className="dev-photo-item__label" title={photo.label}>
+                    #{idx + 1} · {photo.label}
+                  </span>
+                  <span className="dev-photo-item__swatches" aria-hidden="true">
+                    <span
+                      className="dev-swatch"
+                      style={{ backgroundColor: photo.palette.dominantHex }}
+                    />
+                    <span
+                      className="dev-swatch"
+                      style={{ backgroundColor: photo.palette.accentHex }}
+                    />
+                  </span>
+                </div>
+
+                <input
+                  type="text"
+                  className="dev-caption-input"
+                  value={photo.caption ?? ''}
+                  placeholder="Optional poetic caption…"
+                  aria-label={`Caption for photograph ${idx + 1}`}
+                  onChange={(e) => onSetPhotoCaption(photo.id, e.target.value)}
+                />
+
+                <div className="dev-row">
+                  <button
+                    type="button"
+                    className={`dev-chip ${photo.isHero ? 'dev-chip--active' : ''}`}
+                    onClick={() => onSetHeroPhoto(photo.id)}
+                  >
+                    Hero
+                  </button>
+                  <button
+                    type="button"
+                    className={`dev-chip ${photo.isMosaicTarget ? 'dev-chip--active' : ''}`}
+                    onClick={() => onSetMosaicTarget(photo.id)}
+                  >
+                    Mosaic
+                  </button>
+                  <button
+                    type="button"
+                    className={`dev-chip ${photo.envOverride ? 'dev-chip--active' : ''}`}
+                    onClick={() => onSetPhotoEnvOverride(photo.id, cycleEnvOverride(photo.envOverride))}
+                    title="Cycle environment override for this photo"
+                  >
+                    Env: {photo.envOverride ?? 'Auto'}
+                  </button>
+                  <button
+                    type="button"
+                    className="dev-chip"
+                    disabled={idx === 0}
+                    onClick={() => onReorderPhoto(idx, idx - 1)}
+                    aria-label={`Move photograph ${idx + 1} earlier`}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    className="dev-chip"
+                    disabled={idx === photos.length - 1}
+                    onClick={() => onReorderPhoto(idx, idx + 1)}
+                    aria-label={`Move photograph ${idx + 1} later`}
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    className="dev-chip"
+                    onClick={() => {
+                      replaceIndexRef.current = idx;
+                      replaceInputRef.current?.click();
+                    }}
+                  >
+                    Replace
+                  </button>
+                  {photos.length > 1 && (
                     <button
                       type="button"
                       className="dev-chip"
-                      onClick={() => {
-                        replaceIndexRef.current = idx;
-                        replaceInputRef.current?.click();
-                      }}
+                      onClick={() => onRemovePhoto(idx)}
                     >
-                      Replace
+                      Remove
                     </button>
-                    {photos.length > 1 && (
-                      <button
-                        type="button"
-                        className="dev-chip"
-                        onClick={() => onRemovePhoto(idx)}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         </section>
 
-        {/* 2. Timeline & Playback */}
+        {/* 2. Isolated Subsystem Inspection Modes */}
+        <section className="dev-section">
+          <h3 className="dev-section__title">Subsystem Inspection</h3>
+          <div className="dev-row">
+            {INSPECTION_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`dev-chip ${snapshot.inspectionMode === m.id ? 'dev-chip--active' : ''}`}
+                onClick={() => onSetInspectionMode(m.id)}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {snapshot.inspectionMode !== 'none' && snapshot.inspectionMode !== 'flower' && (
+            <label className="dev-slider-row">
+              <span>Inspection progress</span>
+              <span>{(snapshot.inspectionProgress * 100).toFixed(0)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={snapshot.inspectionProgress}
+                onChange={(e) =>
+                  onSetInspectionMode(snapshot.inspectionMode, Number(e.target.value))
+                }
+              />
+            </label>
+          )}
+        </section>
+
+        {/* 3. Timeline & Playback */}
         <section className="dev-section">
           <h3 className="dev-section__title">Timeline &amp; Playback</h3>
           <div className="dev-row">
@@ -291,26 +514,25 @@ export function DevDiagnosticsPanel({
               type="range"
               min={0}
               max={1}
-              step={0.002}
+              step={0.005}
               value={timeline.rawProgress}
               onChange={(e) => onScrubProgress(Number(e.target.value))}
             />
           </label>
         </section>
 
-        {/* 3. Quality & Telemetry */}
+        {/* 4. Quality & Real-Time Performance */}
         <section className="dev-section">
           <h3 className="dev-section__title">Quality &amp; Telemetry</h3>
           <div className="dev-row">
-            {QUALITY_MODES.map((item) => (
+            {QUALITY_MODES.map((m) => (
               <button
-                key={item.id}
+                key={m.id}
                 type="button"
-                className={`dev-chip ${quality.mode === item.id ? 'dev-chip--active' : ''}`}
-                onClick={() => onQualityModeChange(item.id)}
-                aria-pressed={quality.mode === item.id}
+                className={`dev-chip ${quality.mode === m.id ? 'dev-chip--active' : ''}`}
+                onClick={() => onQualityModeChange(m.id)}
               >
-                {item.label}
+                {m.label}
               </button>
             ))}
           </div>
@@ -331,14 +553,9 @@ export function DevDiagnosticsPanel({
               {quality.activePreset} / {quality.particleCount} (+{quality.ambientParticleCount})
             </span>
 
-            <span className="dev-metrics-grid__key">Sharp surface</span>
+            <span className="dev-metrics-grid__key">Mosaic tiles</span>
             <span className="dev-metrics-grid__val">
-              {snapshot.activeSharpSlot ?? 'none'} ({(snapshot.sharpPhotoOpacity * 100).toFixed(0)}%)
-            </span>
-
-            <span className="dev-metrics-grid__key">Draw calls / Tris</span>
-            <span className="dev-metrics-grid__val">
-              {snapshot.drawCalls} / {snapshot.triangles}
+              {snapshot.mosaicStats.tileCount} ({snapshot.mosaicStats.cols}×{snapshot.mosaicStats.rows})
             </span>
 
             <span className="dev-metrics-grid__key">Rose petals / verts</span>
@@ -346,10 +563,19 @@ export function DevDiagnosticsPanel({
               {snapshot.flowerStats.petalCount} / {snapshot.flowerStats.vertexCount}
             </span>
 
-            <span className="dev-metrics-grid__key">Frame med / p95</span>
+            <span className="dev-metrics-grid__key">Draw calls / Tris</span>
             <span className="dev-metrics-grid__val">
-              {quality.medianFrameTimeMs.toFixed(1)} / {quality.p95FrameTimeMs.toFixed(1)} ms (~
-              {quality.approxFps} fps)
+              {snapshot.drawCalls} / {snapshot.triangles}
+            </span>
+
+            <span className="dev-metrics-grid__key">GPU Est VRAM</span>
+            <span className="dev-metrics-grid__val">
+              ~{snapshot.estimatedGpuMemoryMb.toFixed(1)} MB ({snapshot.textures} tex)
+            </span>
+
+            <span className="dev-metrics-grid__key">Frame med / p95 / max</span>
+            <span className="dev-metrics-grid__val">
+              {quality.medianFrameTimeMs.toFixed(1)} / {quality.p95FrameTimeMs.toFixed(1)} / {(quality.maxFrameTimeMs ?? 0).toFixed(1)} ms (~{quality.approxFps} fps)
             </span>
 
             <span className="dev-metrics-grid__key">Active loops</span>
@@ -365,9 +591,100 @@ export function DevDiagnosticsPanel({
           </div>
         </section>
 
-        {/* 4. Visual & Physics Tuning */}
+        {/* 5. Gate 4 Gallery, Mosaic, Crystal & Ribbon Tuning */}
         <section className="dev-section">
-          <h3 className="dev-section__title">Particle &amp; Atmosphere Tuning</h3>
+          <h3 className="dev-section__title">Gate 4 Visual &amp; Physics Tuning</h3>
+
+          <label className="dev-slider-row">
+            <span>Gallery spacing</span>
+            <span>{tuning.gallerySpacing.toFixed(2)}×</span>
+            <input
+              type="range"
+              min={0.65}
+              max={1.6}
+              step={0.05}
+              value={tuning.gallerySpacing}
+              onChange={(e) => onUpdateTuning({ gallerySpacing: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Mosaic tile budget</span>
+            <span>{tuning.mosaicTileBudget.toFixed(2)}×</span>
+            <input
+              type="range"
+              min={0.5}
+              max={1.5}
+              step={0.05}
+              value={tuning.mosaicTileBudget}
+              onChange={(e) => onUpdateTuning({ mosaicTileBudget: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Mosaic color balance</span>
+            <span>{(tuning.mosaicTintStrength * 100).toFixed(0)}%</span>
+            <input
+              type="range"
+              min={0}
+              max={0.45}
+              step={0.02}
+              value={tuning.mosaicTintStrength}
+              onChange={(e) => onUpdateTuning({ mosaicTintStrength: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Crystal rim highlight</span>
+            <span>{tuning.crystalIorRim.toFixed(2)}</span>
+            <input
+              type="range"
+              min={0.3}
+              max={1.7}
+              step={0.05}
+              value={tuning.crystalIorRim}
+              onChange={(e) => onUpdateTuning({ crystalIorRim: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Crystal parting spread</span>
+            <span>{tuning.crystalSeparation.toFixed(2)}×</span>
+            <input
+              type="range"
+              min={0.5}
+              max={1.6}
+              step={0.05}
+              value={tuning.crystalSeparation}
+              onChange={(e) => onUpdateTuning({ crystalSeparation: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Ribbon wave amplitude</span>
+            <span>{tuning.ribbonWaveAmp.toFixed(2)}</span>
+            <input
+              type="range"
+              min={0.3}
+              max={1.8}
+              step={0.05}
+              value={tuning.ribbonWaveAmp}
+              onChange={(e) => onUpdateTuning({ ribbonWaveAmp: Number(e.target.value) })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Ribbon width</span>
+            <span>{tuning.ribbonWidth.toFixed(2)}×</span>
+            <input
+              type="range"
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={tuning.ribbonWidth}
+              onChange={(e) => onUpdateTuning({ ribbonWidth: Number(e.target.value) })}
+            />
+          </label>
 
           <label className="dev-slider-row">
             <span>Particle size</span>
@@ -396,79 +713,27 @@ export function DevDiagnosticsPanel({
           </label>
 
           <label className="dev-slider-row">
-            <span>Vortex strength</span>
-            <span>{tuning.vortexStrength.toFixed(2)}</span>
-            <input
-              type="range"
-              min={0.3}
-              max={2.0}
-              step={0.05}
-              value={tuning.vortexStrength}
-              onChange={(e) => onUpdateTuning({ vortexStrength: Number(e.target.value) })}
-            />
-          </label>
-
-          <label className="dev-slider-row">
-            <span>Disturbance radius</span>
-            <span>{tuning.disturbanceRadius.toFixed(2)}</span>
-            <input
-              type="range"
-              min={0.3}
-              max={1.6}
-              step={0.04}
-              value={tuning.disturbanceRadius}
-              onChange={(e) => onUpdateTuning({ disturbanceRadius: Number(e.target.value) })}
-            />
-          </label>
-
-          <label className="dev-slider-row">
-            <span>Disturbance strength</span>
-            <span>{tuning.disturbanceStrength.toFixed(2)}</span>
-            <input
-              type="range"
-              min={0.2}
-              max={2.0}
-              step={0.05}
-              value={tuning.disturbanceStrength}
-              onChange={(e) => onUpdateTuning({ disturbanceStrength: Number(e.target.value) })}
-            />
-          </label>
-
-          <label className="dev-slider-row">
-            <span>Recovery duration</span>
-            <span>{tuning.recoveryDurationSec.toFixed(2)} s</span>
-            <input
-              type="range"
-              min={0.4}
-              max={3.5}
-              step={0.05}
-              value={tuning.recoveryDurationSec}
-              onChange={(e) => onUpdateTuning({ recoveryDurationSec: Number(e.target.value) })}
-            />
-          </label>
-
-          <label className="dev-slider-row">
             <span>Atmospheric density</span>
             <span>{tuning.atmosphericDensity.toFixed(2)}×</span>
             <input
               type="range"
-              min={0}
-              max={2.0}
+              min={0.2}
+              max={1.8}
               step={0.05}
               value={tuning.atmosphericDensity}
               onChange={(e) => onUpdateTuning({ atmosphericDensity: Number(e.target.value) })}
             />
           </label>
 
-          <div className="dev-row" role="group" aria-label="Environment palette mode">
-            {PALETTE_MODES.map((pm) => (
+          <div className="dev-row">
+            {PALETTE_MODES.map((m) => (
               <button
-                key={pm.id}
+                key={m.id}
                 type="button"
-                className={`dev-chip ${tuning.paletteMode === pm.id ? 'dev-chip--active' : ''}`}
-                onClick={() => onUpdateTuning({ paletteMode: pm.id })}
+                className={`dev-chip ${tuning.paletteMode === m.id ? 'dev-chip--active' : ''}`}
+                onClick={() => onUpdateTuning({ paletteMode: m.id })}
               >
-                {pm.label}
+                {m.label}
               </button>
             ))}
           </div>
@@ -484,7 +749,7 @@ export function DevDiagnosticsPanel({
                 />
               </label>
               <label>
-                <span>Accent</span>
+                <span>Halo</span>
                 <input
                   type="color"
                   value={tuning.customAccentHex}
@@ -493,355 +758,146 @@ export function DevDiagnosticsPanel({
               </label>
             </div>
           )}
-
-          <div className="dev-row">
-            <button
-              type="button"
-              className={`dev-chip ${tuning.showCalibrationCore ? 'dev-chip--active' : ''}`}
-              onClick={() =>
-                onUpdateTuning({ showCalibrationCore: !tuning.showCalibrationCore })
-              }
-            >
-              Gate 1 calibration rig: {tuning.showCalibrationCore ? 'On' : 'Off'}
-            </button>
-          </div>
         </section>
-        {/* 5. Gate 3A Isolated Botanical Inspection */}
-        <section className="dev-section">
-          <h3 className="dev-section__title">Gate 3A Rose Inspection</h3>
-          <div className="dev-row">
-            <button
-              type="button"
-              className={`dev-chip ${snapshot.flowerInspection.enabled ? 'dev-chip--active' : ''}`}
-              onClick={() =>
-                onUpdateFlowerInspection({
-                  enabled: !snapshot.flowerInspection.enabled,
-                })
-              }
-            >
-              Isolated Rose Mode: {snapshot.flowerInspection.enabled ? 'On' : 'Off'}
-            </button>
-          </div>
 
-          {snapshot.flowerInspection.enabled && (
-            <>
-              <div className="dev-row">
-                <button
-                  type="button"
-                  className="dev-chip"
-                  onClick={() =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: 0,
-                      cameraElevationDeg: 18,
-                      cameraDistance: 3.3,
-                      cameraTargetY: 0.12,
-                    })
-                  }
-                >
-                  Front
-                </button>
-                <button
-                  type="button"
-                  className="dev-chip"
-                  onClick={() =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: 86,
-                      cameraElevationDeg: 14,
-                      cameraDistance: 3.3,
-                      cameraTargetY: 0.06,
-                    })
-                  }
-                >
-                  Side
-                </button>
-                <button
-                  type="button"
-                  className="dev-chip"
-                  onClick={() =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: 12,
-                      cameraElevationDeg: 76,
-                      cameraDistance: 2.9,
-                      cameraTargetY: 0.16,
-                    })
-                  }
-                >
-                  Top
-                </button>
-                <button
-                  type="button"
-                  className="dev-chip"
-                  onClick={() =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: 32,
-                      cameraElevationDeg: 30,
-                      cameraDistance: 3.35,
-                      cameraTargetY: 0.16,
-                    })
-                  }
-                >
-                  3/4
-                </button>
-                <button
-                  type="button"
-                  className="dev-chip"
-                  onClick={() =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: 22,
-                      cameraElevationDeg: 36,
-                      cameraDistance: 1.75,
-                      cameraTargetY: 0.24,
-                    })
-                  }
-                >
-                  Macro
-                </button>
-              </div>
+        {/* 6. Gate 3A Rose Inspection Controls */}
+        {snapshot.inspectionMode === 'flower' && (
+          <section className="dev-section">
+            <h3 className="dev-section__title">Gate 3A Rose Inspection</h3>
+            <div className="dev-row">
+              <button
+                type="button"
+                className="dev-chip"
+                onClick={() =>
+                  onUpdateFlowerInspection({
+                    cameraAzimuthDeg: 0,
+                    cameraElevationDeg: 18,
+                    cameraDistance: 3.3,
+                    cameraTargetY: 0.12,
+                  })
+                }
+              >
+                Front
+              </button>
+              <button
+                type="button"
+                className="dev-chip"
+                onClick={() =>
+                  onUpdateFlowerInspection({
+                    cameraAzimuthDeg: 86,
+                    cameraElevationDeg: 14,
+                    cameraDistance: 3.3,
+                    cameraTargetY: 0.06,
+                  })
+                }
+              >
+                Side
+              </button>
+              <button
+                type="button"
+                className="dev-chip"
+                onClick={() =>
+                  onUpdateFlowerInspection({
+                    cameraAzimuthDeg: 12,
+                    cameraElevationDeg: 76,
+                    cameraDistance: 2.9,
+                    cameraTargetY: 0.16,
+                  })
+                }
+              >
+                Top
+              </button>
+              <button
+                type="button"
+                className="dev-chip"
+                onClick={() =>
+                  onUpdateFlowerInspection({
+                    cameraAzimuthDeg: 32,
+                    cameraElevationDeg: 30,
+                    cameraDistance: 3.35,
+                    cameraTargetY: 0.16,
+                  })
+                }
+              >
+                3/4
+              </button>
+              <button
+                type="button"
+                className="dev-chip"
+                onClick={() =>
+                  onUpdateFlowerInspection({
+                    cameraAzimuthDeg: 22,
+                    cameraElevationDeg: 36,
+                    cameraDistance: 1.75,
+                    cameraTargetY: 0.24,
+                  })
+                }
+              >
+                Macro
+              </button>
+            </div>
 
-              <label className="dev-slider-row">
-                <span>Bloom progress</span>
-                <span>{(snapshot.flowerInspection.config.bloomProgress * 100).toFixed(0)}%</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={snapshot.flowerInspection.config.bloomProgress}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        bloomProgress: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
+            <label className="dev-slider-row">
+              <span>Bloom progress</span>
+              <span>{(snapshot.flowerInspection.config.bloomProgress * 100).toFixed(0)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={snapshot.flowerInspection.config.bloomProgress}
+                onChange={(e) =>
+                  onUpdateFlowerInspection({
+                    config: {
+                      ...snapshot.flowerInspection.config,
+                      bloomProgress: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
 
-              <label className="dev-slider-row">
-                <span>Petal separation</span>
-                <span>{(snapshot.flowerInspection.config.separationProgress * 100).toFixed(0)}%</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={snapshot.flowerInspection.config.separationProgress}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        separationProgress: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
+            <label className="dev-slider-row">
+              <span>Petal separation</span>
+              <span>{(snapshot.flowerInspection.config.separationProgress * 100).toFixed(0)}%</span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={snapshot.flowerInspection.config.separationProgress}
+                onChange={(e) =>
+                  onUpdateFlowerInspection({
+                    config: {
+                      ...snapshot.flowerInspection.config,
+                      separationProgress: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
 
-              <label className="dev-slider-row">
-                <span>Petal count</span>
-                <span>{snapshot.flowerInspection.config.petalCount}</span>
-                <input
-                  type="range"
-                  min={18}
-                  max={48}
-                  step={1}
-                  value={snapshot.flowerInspection.config.petalCount}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        petalCount: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Petal width</span>
-                <span>{snapshot.flowerInspection.config.petalWidth.toFixed(2)}×</span>
-                <input
-                  type="range"
-                  min={0.6}
-                  max={1.5}
-                  step={0.02}
-                  value={snapshot.flowerInspection.config.petalWidth}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        petalWidth: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Curvature</span>
-                <span>{snapshot.flowerInspection.config.curvature.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={1.8}
-                  step={0.05}
-                  value={snapshot.flowerInspection.config.curvature}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        curvature: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Cupping</span>
-                <span>{snapshot.flowerInspection.config.cupping.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={0.3}
-                  max={1.8}
-                  step={0.05}
-                  value={snapshot.flowerInspection.config.cupping}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        cupping: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Edge curl</span>
-                <span>{snapshot.flowerInspection.config.edgeCurl.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={2.0}
-                  step={0.05}
-                  value={snapshot.flowerInspection.config.edgeCurl}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        edgeCurl: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Wind strength</span>
-                <span>{snapshot.flowerInspection.config.windStrength.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={2.0}
-                  step={0.05}
-                  value={snapshot.flowerInspection.config.windStrength}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      config: {
-                        ...snapshot.flowerInspection.config,
-                        windStrength: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Camera distance</span>
-                <span>{snapshot.flowerInspection.cameraDistance.toFixed(2)}</span>
-                <input
-                  type="range"
-                  min={1.4}
-                  max={6.5}
-                  step={0.05}
-                  value={snapshot.flowerInspection.cameraDistance}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      cameraDistance: Number(e.target.value),
-                    })
-                  }
-                />
-              </label>
-
-              <label className="dev-slider-row">
-                <span>Camera rotation</span>
-                <span>{snapshot.flowerInspection.cameraAzimuthDeg.toFixed(0)}°</span>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={2}
-                  value={snapshot.flowerInspection.cameraAzimuthDeg}
-                  onChange={(e) =>
-                    onUpdateFlowerInspection({
-                      cameraAzimuthDeg: Number(e.target.value),
-                    })
-                  }
-                />
-              </label>
-
-              <div className="dev-color-row">
-                <label>
-                  <span>Base</span>
-                  <input
-                    type="color"
-                    value={snapshot.flowerInspection.config.baseColorHex}
-                    onChange={(e) =>
-                      onUpdateFlowerInspection({
-                        config: {
-                          ...snapshot.flowerInspection.config,
-                          baseColorHex: e.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Mid</span>
-                  <input
-                    type="color"
-                    value={snapshot.flowerInspection.config.midColorHex}
-                    onChange={(e) =>
-                      onUpdateFlowerInspection({
-                        config: {
-                          ...snapshot.flowerInspection.config,
-                          midColorHex: e.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>Tip</span>
-                  <input
-                    type="color"
-                    value={snapshot.flowerInspection.config.tipColorHex}
-                    onChange={(e) =>
-                      onUpdateFlowerInspection({
-                        config: {
-                          ...snapshot.flowerInspection.config,
-                          tipColorHex: e.target.value,
-                        },
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            </>
-          )}
-        </section>
+            <label className="dev-slider-row">
+              <span>Petal count</span>
+              <span>{snapshot.flowerInspection.config.petalCount}</span>
+              <input
+                type="range"
+                min={18}
+                max={48}
+                step={1}
+                value={snapshot.flowerInspection.config.petalCount}
+                onChange={(e) =>
+                  onUpdateFlowerInspection({
+                    config: {
+                      ...snapshot.flowerInspection.config,
+                      petalCount: Number(e.target.value),
+                    },
+                  })
+                }
+              />
+            </label>
+          </section>
+        )}
       </div>
     </aside>
   );

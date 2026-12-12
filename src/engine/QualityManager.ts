@@ -53,6 +53,7 @@ export class QualityManager {
 
   private cachedMedianMs = 16.67;
   private cachedP95Ms = 16.67;
+  private cachedMaxMs = 16.67;
 
   constructor(options: QualityManagerOptions = {}) {
     this.activePreset = options.initialPreset ?? 'conservative';
@@ -182,6 +183,7 @@ export class QualityManager {
       ambientParticleCount: config.ambientParticleCount,
       medianFrameTimeMs: this.sampleCount > 0 ? this.cachedMedianMs : 0,
       p95FrameTimeMs: this.sampleCount > 0 ? this.cachedP95Ms : 0,
+      maxFrameTimeMs: this.sampleCount > 0 ? this.cachedMaxMs : 0,
       approxFps,
       sampleCount: this.sampleCount,
     };
@@ -211,5 +213,6 @@ export class QualityManager {
 
     const p95Index = Math.min(n - 1, Math.floor((n - 1) * 0.95));
     this.cachedP95Ms = slice[p95Index];
+    this.cachedMaxMs = slice[n - 1];
   }
 }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { clamp01 } from './TimelineDirector.ts';
-import type { EnvironmentWeights } from './botanical/BotanicalChoreography.ts';
+import type { UniverseEnvWeights } from './UniverseChoreography.ts';
 import type {
   Gate2TuningParams,
+  PaletteOverrideMode,
   PhotoPalette,
   QualityPresetConfig,
 } from './types.ts';
@@ -174,11 +175,11 @@ export interface EnvironmentUpdateInput {
   vortexEnergy: number;
   restingCalmness: number;
   celestialShift: number;
-  envWeights: EnvironmentWeights;
-  slotWeightA: number;
-  slotWeightB: number;
-  paletteA: PhotoPalette;
-  paletteB: PhotoPalette;
+  envWeights: UniverseEnvWeights;
+  activePhotoPalette: PhotoPalette;
+  nextPhotoPalette?: PhotoPalette;
+  photoBlendT?: number;
+  photoEnvOverride?: PaletteOverrideMode | null;
   tuning: Gate2TuningParams;
 }
 
@@ -232,6 +233,14 @@ export class EnvironmentDirector {
   private readonly celZen = new THREE.Color('#04091b');
   private readonly celHor = new THREE.Color('#0f1c42');
   private readonly celGlow = new THREE.Color('#6f9ef2');
+
+  private readonly crystalZen = new THREE.Color('#0b1324');
+  private readonly crystalHor = new THREE.Color('#1e2f4f');
+  private readonly crystalGlow = new THREE.Color('#97c1f2');
+
+  private readonly silkZen = new THREE.Color('#190717');
+  private readonly silkHor = new THREE.Color('#3b1630');
+  private readonly silkGlow = new THREE.Color('#e298b2');
 
   private readonly plumVoid = new THREE.Color('#0c0611');
   private readonly plumBase = new THREE.Color('#1a0c23');
@@ -447,7 +456,10 @@ export class EnvironmentDirector {
   }
 
   private computeBlendedWorlds(input: EnvironmentUpdateInput): void {
-    const mode = input.tuning.paletteMode;
+    const mode =
+      input.tuning.paletteMode === 'photo-adaptive' && input.photoEnvOverride
+        ? input.photoEnvOverride
+        : input.tuning.paletteMode;
     const w = input.envWeights;
 
     if (mode === 'midnight-plum') {
@@ -477,23 +489,15 @@ export class EnvironmentDirector {
       return;
     }
 
-    this.colA.set(input.paletteA.dominantHex);
-    this.colB.set(input.paletteB.dominantHex);
-    this.blendedPhotoDom.setRGB(
-      this.colA.r * input.slotWeightA + this.colB.r * input.slotWeightB,
-      this.colA.g * input.slotWeightA + this.colB.g * input.slotWeightB,
-      this.colA.b * input.slotWeightA + this.colB.b * input.slotWeightB,
-    );
-    this.blendedPhotoDom.lerp(this.plumBase, 0.36);
+    const blendT = input.photoBlendT ?? 0;
+    const palB = input.nextPhotoPalette ?? input.activePhotoPalette;
+    this.colA.set(input.activePhotoPalette.dominantHex);
+    this.colB.set(palB.dominantHex);
+    this.blendedPhotoDom.copy(this.colA).lerp(this.colB, blendT).lerp(this.plumBase, 0.36);
 
-    this.colA.set(input.paletteA.accentHex);
-    this.colB.set(input.paletteB.accentHex);
-    this.blendedPhotoAcc.setRGB(
-      this.colA.r * input.slotWeightA + this.colB.r * input.slotWeightB,
-      this.colA.g * input.slotWeightA + this.colB.g * input.slotWeightB,
-      this.colA.b * input.slotWeightA + this.colB.b * input.slotWeightB,
-    );
-    this.blendedPhotoAcc.lerp(this.champagneBase, 0.25);
+    this.colA.set(input.activePhotoPalette.accentHex);
+    this.colB.set(palB.accentHex);
+    this.blendedPhotoAcc.copy(this.colA).lerp(this.colB, blendT).lerp(this.champagneBase, 0.25);
 
     const stillZen = this.colA.copy(this.blendedPhotoDom).lerp(this.plumVoid, 0.6);
     const stillHor = this.colB.copy(this.blendedPhotoDom).lerp(this.plumBase, 0.24);
@@ -503,16 +507,22 @@ export class EnvironmentDirector {
         this.bloomZen.r * w.bloom +
         this.petalsZen.r * w.petals +
         this.celZen.r * w.celestial +
+        this.crystalZen.r * w.crystal +
+        this.silkZen.r * w.silk +
         stillZen.r * w.photoStillness,
       this.midnightZen.g * w.midnight +
         this.bloomZen.g * w.bloom +
         this.petalsZen.g * w.petals +
         this.celZen.g * w.celestial +
+        this.crystalZen.g * w.crystal +
+        this.silkZen.g * w.silk +
         stillZen.g * w.photoStillness,
       this.midnightZen.b * w.midnight +
         this.bloomZen.b * w.bloom +
         this.petalsZen.b * w.petals +
         this.celZen.b * w.celestial +
+        this.crystalZen.b * w.crystal +
+        this.silkZen.b * w.silk +
         stillZen.b * w.photoStillness,
     );
 
@@ -521,16 +531,22 @@ export class EnvironmentDirector {
         this.bloomHor.r * w.bloom +
         this.petalsHor.r * w.petals +
         this.celHor.r * w.celestial +
+        this.crystalHor.r * w.crystal +
+        this.silkHor.r * w.silk +
         stillHor.r * w.photoStillness,
       this.midnightHor.g * w.midnight +
         this.bloomHor.g * w.bloom +
         this.petalsHor.g * w.petals +
         this.celHor.g * w.celestial +
+        this.crystalHor.g * w.crystal +
+        this.silkHor.g * w.silk +
         stillHor.g * w.photoStillness,
       this.midnightHor.b * w.midnight +
         this.bloomHor.b * w.bloom +
         this.petalsHor.b * w.petals +
         this.celHor.b * w.celestial +
+        this.crystalHor.b * w.crystal +
+        this.silkHor.b * w.silk +
         stillHor.b * w.photoStillness,
     );
 
@@ -540,23 +556,33 @@ export class EnvironmentDirector {
         this.bloomGlow.r * w.bloom +
         this.petalsGlow.r * w.petals +
         this.celGlow.r * w.celestial +
+        this.crystalGlow.r * w.crystal +
+        this.silkGlow.r * w.silk +
         this.colA.r * w.photoStillness,
       this.midnightGlow.g * w.midnight +
         this.bloomGlow.g * w.bloom +
         this.petalsGlow.g * w.petals +
         this.celGlow.g * w.celestial +
+        this.crystalGlow.g * w.crystal +
+        this.silkGlow.g * w.silk +
         this.colA.g * w.photoStillness,
       this.midnightGlow.b * w.midnight +
         this.bloomGlow.b * w.bloom +
         this.petalsGlow.b * w.petals +
         this.celGlow.b * w.celestial +
+        this.crystalGlow.b * w.crystal +
+        this.silkGlow.b * w.silk +
         this.colA.b * w.photoStillness,
     );
 
-    this.tmpAccDust.copy(this.blendedPhotoAcc).lerp(this.celGlow, w.celestial * 0.85);
+    this.tmpAccDust
+      .copy(this.blendedPhotoAcc)
+      .lerp(this.celGlow, w.celestial * 0.85)
+      .lerp(this.crystalGlow, w.crystal * 0.7);
     this.tmpBlushDust
       .set('#c48496')
       .lerp(this.petalsGlow, w.petals * 0.65)
+      .lerp(this.silkGlow, w.silk * 0.55)
       .lerp(this.celGlow, w.celestial * 0.7);
   }
 

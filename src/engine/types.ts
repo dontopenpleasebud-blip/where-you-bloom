@@ -10,6 +10,8 @@ export interface QualityPresetConfig {
   particleCount: number;
   ambientParticleCount: number;
   sculptureSegments: number;
+  mosaicCols: number;
+  mosaicRows: number;
 }
 
 export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
@@ -21,6 +23,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     particleCount: 16000,
     ambientParticleCount: 900,
     sculptureSegments: 48,
+    mosaicCols: 18,
+    mosaicRows: 12,
   },
   balanced: {
     id: 'balanced',
@@ -30,6 +34,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     particleCount: 34000,
     ambientParticleCount: 1300,
     sculptureSegments: 64,
+    mosaicCols: 26,
+    mosaicRows: 18,
   },
   refined: {
     id: 'refined',
@@ -39,6 +45,8 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
     particleCount: 64000,
     ambientParticleCount: 1800,
     sculptureSegments: 80,
+    mosaicCols: 34,
+    mosaicRows: 24,
   },
 };
 
@@ -60,7 +68,7 @@ export interface ChapterDefinition {
  * opening rose -> full bloom -> macro petal -> detached petals & vortex ->
  * celestial particles -> Photo B reconstruction -> sharp Photo B.
  */
-export const GATE3_CHAPTERS: readonly ChapterDefinition[] = [
+export const GATE4_CHAPTERS: readonly ChapterDefinition[] = [
   {
     id: 'ambient-opening',
     index: 0,
@@ -68,146 +76,165 @@ export const GATE3_CHAPTERS: readonly ChapterDefinition[] = [
     title: 'Before the First Bloom',
     subtitle: 'Scroll gently through memory, light, and a living rose.',
     start: 0.0,
-    end: 0.05,
+    end: 0.035,
     restingProgress: 0.0,
     isTemporaryCalibration: false,
   },
   {
-    id: 'photo-a-reconstruct',
+    id: 'photo-01-rest',
     index: 1,
-    label: 'I · Gathering',
-    title: 'Threads of Gold',
-    subtitle: 'Embers align to hold a cherished moment.',
-    start: 0.05,
-    end: 0.11,
-    restingProgress: 0.08,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'photo-a-rest',
-    index: 2,
-    label: 'I · Stillness',
+    label: 'I · Memory',
     title: 'First Remembered Light',
-    subtitle: 'Pause here, or touch the light gently to wake a ripple.',
-    start: 0.11,
-    end: 0.22,
-    restingProgress: 0.165,
+    subtitle: 'Pause here, or touch gently to wake the golden dust.',
+    start: 0.035,
+    end: 0.115,
+    restingProgress: 0.085,
     isTemporaryCalibration: false,
   },
   {
-    id: 'photo-a-disintegrate',
-    index: 3,
-    label: 'II · Release',
-    title: 'Carried on Warm Wind',
-    subtitle: 'Soft edges drift away into living currents.',
-    start: 0.22,
-    end: 0.32,
-    restingProgress: 0.27,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'botanical-formation',
-    index: 4,
-    label: 'III · Seed',
-    title: 'Invisible Curves Gather',
-    subtitle: 'Light folds slowly along concentric botanical whorls.',
-    start: 0.32,
-    end: 0.43,
-    restingProgress: 0.38,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'closed-rosebud',
-    index: 5,
-    label: 'III · Bud',
-    title: 'Crimson Kept Quiet',
-    subtitle: 'Held close within emerald sepals before waking.',
-    start: 0.43,
-    end: 0.5,
-    restingProgress: 0.465,
+    id: 'photo-01-to-rose',
+    index: 2,
+    label: 'II · Seed',
+    title: 'Curved Into Blossom',
+    subtitle: 'Every spark folds inward along concentric whorls.',
+    start: 0.115,
+    end: 0.195,
+    restingProgress: 0.175,
     isTemporaryCalibration: false,
   },
   {
     id: 'opening-rose',
-    index: 6,
-    label: 'IV · Unfolding',
+    index: 3,
+    label: 'III · Unfolding',
     title: 'Petals Part for Light',
-    subtitle: 'Each spiral layer breathes and turns outward.',
-    start: 0.5,
-    end: 0.6,
-    restingProgress: 0.55,
+    subtitle: 'Warmth opens each velvet layer from the core outward.',
+    start: 0.195,
+    end: 0.285,
+    restingProgress: 0.245,
     isTemporaryCalibration: false,
   },
   {
-    id: 'full-bloom',
+    id: 'photo-02-petals-rest',
+    index: 4,
+    label: 'IV · Petals',
+    title: 'Carried by the Breeze',
+    subtitle: 'Detached petals sweep forward into another cherished frame.',
+    start: 0.285,
+    end: 0.365,
+    restingProgress: 0.335,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'ribbon-photo-03',
+    index: 5,
+    label: 'V · Silk Reveal',
+    title: 'Woven in Living Silk',
+    subtitle: 'Flowing ribbons part to unveil a third bright memory.',
+    start: 0.365,
+    end: 0.46,
+    restingProgress: 0.432,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'spatial-memory-gallery',
+    index: 6,
+    label: 'VI · Constellation',
+    title: 'Gallery of Quiet Moments',
+    subtitle: 'Tap any suspended memory to bring it near.',
+    start: 0.46,
+    end: 0.565,
+    restingProgress: 0.525,
+    isTemporaryCalibration: false,
+  },
+  {
+    id: 'crystal-photo-04',
     index: 7,
-    label: 'IV · Full Bloom',
-    title: 'Where You Bloom',
-    subtitle: 'Alive in velvet crimson, blush silk, and warm amber.',
-    start: 0.6,
-    end: 0.67,
+    label: 'VII · Crystal',
+    title: 'Held Inside Translucent Light',
+    subtitle: 'Faceted glass opens softly to preserve an unaltered face.',
+    start: 0.565,
+    end: 0.66,
     restingProgress: 0.635,
     isTemporaryCalibration: false,
   },
   {
-    id: 'macro-petal',
+    id: 'photo-05-petals',
     index: 8,
-    label: 'IV · Heart',
-    title: 'Nearer to the Core',
-    subtitle: 'Veined translucence illuminated from within.',
-    start: 0.67,
-    end: 0.74,
-    restingProgress: 0.705,
+    label: 'VIII · Drift',
+    title: 'Warm Blush Currents',
+    subtitle: 'Rose light gathers along soft tides of memory.',
+    start: 0.66,
+    end: 0.745,
+    restingProgress: 0.72,
     isTemporaryCalibration: false,
   },
   {
-    id: 'petal-vortex',
+    id: 'photo-06-celestial',
     index: 9,
-    label: 'V · Flight',
-    title: 'Petals Into Sky',
-    subtitle: 'Released one by one into a weightless spiral.',
-    start: 0.74,
-    end: 0.83,
-    restingProgress: 0.79,
+    label: 'IX · Celestial',
+    title: 'Sapphire Starlight',
+    subtitle: 'Blue twilight distills out of distant constellations.',
+    start: 0.745,
+    end: 0.825,
+    restingProgress: 0.805,
     isTemporaryCalibration: false,
   },
   {
-    id: 'celestial-shift',
+    id: 'mosaic-flight',
     index: 10,
-    label: 'VI · Celestial',
-    title: 'Sapphire Constellations',
-    subtitle: 'Petals dissolve into cool silver and distant stars.',
-    start: 0.83,
-    end: 0.9,
-    restingProgress: 0.865,
+    label: 'X · Gathering',
+    title: 'A Thousand Little Frames',
+    subtitle: 'Every photograph rises into a shared living stream.',
+    start: 0.825,
+    end: 0.875,
+    restingProgress: 0.85,
     isTemporaryCalibration: false,
   },
   {
-    id: 'photo-b-reconstruct',
+    id: 'mosaic-assembly',
     index: 11,
-    label: 'VII · Return',
-    title: 'Starlight Converging',
-    subtitle: 'Every spark returns toward another beloved frame.',
-    start: 0.9,
-    end: 0.955,
-    restingProgress: 0.928,
+    label: 'XI · Mosaic',
+    title: 'Made From Every Moment',
+    subtitle: 'Tap any miniature tile to inspect its story, or scroll to step back.',
+    start: 0.875,
+    end: 0.945,
+    restingProgress: 0.922,
     isTemporaryCalibration: false,
   },
   {
-    id: 'photo-b-rest',
+    id: 'hero-photo-07-rest',
     index: 12,
-    label: 'VII · Stillness',
-    title: 'Held in the Night Sky',
-    subtitle: 'Scroll freely back or replay whenever you wish.',
-    start: 0.955,
+    label: 'XII · Hero',
+    title: 'Where You Bloom',
+    subtitle: 'Scroll freely back or explore any memory along the way.',
+    start: 0.945,
     end: 1.0,
     restingProgress: 0.98,
     isTemporaryCalibration: false,
   },
 ];
 
-/** Preserved alias so existing Gate 1/2 unit tests continue cleanly. */
-export const GATE2_CHAPTERS: readonly ChapterDefinition[] = GATE3_CHAPTERS;
+/** Preserved compatibility aliases for earlier tests and modules. */
+export const GATE3_CHAPTERS: readonly ChapterDefinition[] = GATE4_CHAPTERS;
+export const GATE2_CHAPTERS: readonly ChapterDefinition[] = GATE4_CHAPTERS;
+
+export type InspectionMode =
+  | 'none'
+  | 'flower'
+  | 'gallery'
+  | 'mosaic'
+  | 'crystal'
+  | 'ribbon';
+
+export interface FocusedPhotoState {
+  active: boolean;
+  photoIndex: number;
+  source: 'gallery' | 'mosaic';
+  tileRow?: number;
+  tileCol?: number;
+  label: string;
+  caption: string;
+}
 
 export type PhotoSlotId = 'A' | 'B' | 'C';
 
@@ -228,6 +255,10 @@ export type PaletteOverrideMode =
 export interface PhotoMetadata {
   id: string;
   label: string;
+  caption?: string;
+  envOverride?: PaletteOverrideMode | null;
+  isHero?: boolean;
+  isMosaicTarget?: boolean;
   sourceType: 'synthetic' | 'local-file';
   width: number;
   height: number;
@@ -312,6 +343,14 @@ export interface Gate2TuningParams {
   customDominantHex: string;
   customAccentHex: string;
   showCalibrationCore: boolean;
+  // Gate 4 tuning controls
+  gallerySpacing: number;
+  mosaicTileBudget: number;
+  mosaicTintStrength: number;
+  crystalIorRim: number;
+  crystalSeparation: number;
+  ribbonWaveAmp: number;
+  ribbonWidth: number;
 }
 
 export const DEFAULT_GATE2_TUNING: Gate2TuningParams = {
@@ -326,6 +365,13 @@ export const DEFAULT_GATE2_TUNING: Gate2TuningParams = {
   customDominantHex: '#25102b',
   customAccentHex: '#e0bd90',
   showCalibrationCore: false,
+  gallerySpacing: 1.0,
+  mosaicTileBudget: 1.0,
+  mosaicTintStrength: 0.26,
+  crystalIorRim: 1.0,
+  crystalSeparation: 1.0,
+  ribbonWaveAmp: 1.0,
+  ribbonWidth: 1.0,
 };
 
 export interface TimelineState {
@@ -409,6 +455,7 @@ export interface QualitySnapshot {
   ambientParticleCount: number;
   medianFrameTimeMs: number;
   p95FrameTimeMs: number;
+  maxFrameTimeMs?: number;
   approxFps: number;
   sampleCount: number;
 }
@@ -427,11 +474,17 @@ export interface EngineDiagnosticsSnapshot {
   activeSlotIndices: [number, number, number];
   photoCount: number;
   activeSharpSlot: PhotoSlotId | null;
+  activePhotoIndex: number;
   sharpPhotoOpacity: number;
   isAutoPlaying: boolean;
   tuning: Gate2TuningParams;
   flowerInspection: FlowerInspectionState;
+  inspectionMode: InspectionMode;
+  inspectionProgress: number;
+  focusedPhoto: FocusedPhotoState | null;
   flowerStats: { petalCount: number; vertexCount: number };
+  mosaicStats: { tileCount: number; cols: number; rows: number };
+  estimatedGpuMemoryMb: number;
   drawCalls: number;
   triangles: number;
   points: number;

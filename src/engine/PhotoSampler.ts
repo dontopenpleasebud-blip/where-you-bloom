@@ -138,10 +138,25 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
   const rows = Math.max(1, Math.ceil(count / cols));
   const rand = createSeededRandom(input.seed ?? 20270128);
 
+  // Deterministic Fisher-Yates permutation so any O(1) GPU drawRange prefix [0..k)
+  // across conservative/balanced/refined presets remains spatially uniform (never top-band clipped).
+  const perm = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
+    perm[i] = i;
+  }
+  const permRand = createSeededRandom((input.seed ?? 20270128) ^ 0x9e3779b9);
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(permRand() * (i + 1));
+    const tmp = perm[i];
+    perm[i] = perm[j];
+    perm[j] = tmp;
+  }
+
   const invCols = 1 / cols;
   const invRows = 1 / rows;
 
   for (let i = 0; i < count; i++) {
+    const outIdx = perm[i];
     const col = i % cols;
     const row = Math.floor(i / cols);
     const itemsInRow =
@@ -183,7 +198,7 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
     // Subtle seeded z relief prevents flat-card artifacts during angled camera transitions.
     const worldZ = (rand() - 0.5) * 0.014 + (lum - 0.5) * 0.012;
 
-    const i3 = i * 3;
+    const i3 = outIdx * 3;
     positions[i3] = worldX;
     positions[i3 + 1] = worldY;
     positions[i3 + 2] = worldZ;
@@ -192,7 +207,7 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
     colors[i3 + 1] = lg;
     colors[i3 + 2] = lb;
 
-    const i2 = i * 2;
+    const i2 = outIdx * 2;
     uvs[i2] = u;
     uvs[i2 + 1] = 1 - vTopDown; // Three.js CanvasTexture UV v=1 is top
 

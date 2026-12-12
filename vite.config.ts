@@ -8,6 +8,8 @@ const BLOCKED_SEGMENTS = [
   '/.git',
 ];
 
+const BLOCKED_ASSET_FILENAMES = /^(image\d+|test-\d+)\.(jpe?g|png|webp|avif)$/i;
+
 function isBlockedPrivatePath(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   const withoutQuery = rawUrl.split('?')[0] ?? '';
@@ -26,10 +28,13 @@ function isBlockedPrivatePath(rawUrl: string | undefined): boolean {
     }
   }
 
-  // Block .env and .env.* except .env.example
+  // Block .env and .env.* except .env.example, plus private test/recipient filenames in src/assets
   const lastSlash = normalized.lastIndexOf('/');
   const filename = lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized;
   if ((filename === '.env' || filename.startsWith('.env.')) && filename !== '.env.example') {
+    return true;
+  }
+  if (normalized.includes('/src/assets/') && BLOCKED_ASSET_FILENAMES.test(filename)) {
     return true;
   }
 
@@ -66,13 +71,12 @@ function privateAssetGuardPlugin(): Plugin {
 // External tunnel hosts are disabled by default so private local photos stay localhost-only.
 // Opt in with VITE_ALLOW_TUNNEL=true only for safe synthetic/non-private mobile testing.
 const allowTunnelHosts = process.env.VITE_ALLOW_TUNNEL === 'true';
+const showViteDevtools = process.env.VITE_SHOW_DEVTOOLS === 'true';
 
 // https://vite.dev/config/
 export default defineConfig({
-  // Preserves @vitejs/devtools default clientAuth: true (never bypassed).
-  devtools: {
-    apply: 'serve',
-  },
+  // Hide Vite DevTools floating badge in clean recipient previews without bypassing auth checks.
+  devtools: showViteDevtools ? { apply: 'serve' } : false,
   plugins: [react(), privateAssetGuardPlugin()],
   server: {
     host: allowTunnelHosts ? true : 'localhost',
@@ -84,6 +88,10 @@ export default defineConfig({
       deny: [
         '.local-assets',
         '**/.local-assets/**',
+        'src/assets/image*',
+        '**/src/assets/image*',
+        'src/assets/test-*',
+        '**/src/assets/test-*',
         'artifacts/private',
         '**/artifacts/private/**',
         '.env',

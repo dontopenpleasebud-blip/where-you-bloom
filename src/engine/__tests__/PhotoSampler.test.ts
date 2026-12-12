@@ -142,4 +142,33 @@ describe('PhotoSampler deterministic sampling and orientation', () => {
     assert.equal(p2.particleCount, 16000);
     assert.equal(p1.positions.length, p2.positions.length);
   });
+
+  it('distributes prefix slices uniformly across all quadrants so drawRange scaling never clips', () => {
+    const sampled = samplePhotoToParticles({
+      id: 'quad-prefix',
+      label: 'Quad Prefix',
+      sourceType: 'synthetic',
+      pixels: makeAsymmetricTestImage(64, 64),
+      width: 64,
+      height: 64,
+      particleCount: 4000,
+      seed: 777,
+    });
+
+    const quarter = 1000;
+    let tl = 0;
+    let tr = 0;
+    let bl = 0;
+    let br = 0;
+    for (let i = 0; i < quarter; i++) {
+      const x = sampled.positions[i * 3];
+      const y = sampled.positions[i * 3 + 1];
+      if (x < 0 && y > 0) tl += 1;
+      else if (x > 0 && y > 0) tr += 1;
+      else if (x < 0 && y < 0) bl += 1;
+      else if (x > 0 && y < 0) br += 1;
+    }
+
+    assert.ok(tl > 180 && tr > 180 && bl > 180 && br > 180);
+  });
 });

@@ -51,15 +51,15 @@ describe('TimelineDirector continuous reversible timeline', () => {
     timeline.setProgressImmediate(0.0);
     assert.equal(timeline.getState().activeChapterId, 'ambient-opening');
 
-    timeline.setProgressImmediate(0.55);
-    assert.equal(timeline.getState().activeChapterId, 'opening-rose');
+    timeline.setProgressImmediate(0.52);
+    assert.equal(timeline.getState().activeChapterId, 'spatial-memory-gallery');
     assert.ok(
       timeline.getState().chapterProgress > 0.45 &&
-        timeline.getState().chapterProgress < 0.55,
+        timeline.getState().chapterProgress < 0.70,
     );
 
     timeline.setProgressImmediate(1.0);
-    assert.equal(timeline.getState().activeChapterId, 'photo-b-rest');
+    assert.equal(timeline.getState().activeChapterId, 'hero-photo-07-rest');
     assert.equal(timeline.getState().chapterProgress, 1);
   });
 

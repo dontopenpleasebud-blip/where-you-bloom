@@ -13,17 +13,19 @@
 
 Use a normalized master timeline with chapter ranges and overlap windows. Scroll-controlled geometry is deterministic and reversible; idle motion and deliberate taps are separate time-dependent layers. Camera, lighting, atmosphere and content use the same progress. No blank frames, jumps in camera, remounting canvas or sudden palette cuts. User-triggered actions need a clear reset/replay rule; they are not required for scrolling onward. Text must remain readable and the recipient can dwell on photos without auto-advance. Real petals must be 3D geometry, not a point-cloud substitute in the final flower scene. Photo transitions use a GPU particle field that samples targets on the petal surface (`FlowerFormationSampler.ts`), hands off smoothly to the solid instanced petal mesh (`FlowerEngine.ts`), detaches into flying wind-swept petals, transitions through celestial particles (`aTargetCelestial`), and reconstructs subsequent portraits (`Photo B`). See `docs/CINEMATIC_REFERENCE.md` for permanent visual benchmark standards across Gate 3+.
 
-### Implemented Gate 3B 13-beat vertical slice (`GATE3_CHAPTERS`)
-1. `ambient-opening` (`0.00–0.05`): Midnight Awakening sparse constellation nucleus
-2. `photo-a-reconstruct` (`0.05–0.11`): Threads of Gold curved particle reconstruction into Portrait A
-3. `photo-a-rest` (`0.11–0.22`): Sharp Portrait A resting plateau with localized tap ripple reveal
-4. `photo-a-disintegrate` (`0.22–0.32`): Radial/luminance disintegration into 3D botanical flow
-5. `botanical-formation` (`0.32–0.43`): Stratified surface convergence onto closed rosebud silhouette
-6. `closed-rosebud` (`0.43–0.50`): Cross-fade handoff into solid crimson rosebud cradled by green sepals
-7. `opening-rose` (`0.50–0.60`): Organic whorl-staggered petal unfolding
-8. `full-bloom` (`0.60–0.67`): Velvet crimson/blush rose in Botanical Bloom lighting
-9. `macro-petal` (`0.67–0.74`): Elevated macro exploration into translucent inner core
-10. `petal-vortex` (`0.74–0.83`): Individual petal detachment along spiraled wind currents
-11. `celestial-shift` (`0.83–0.90`): Sapphire-silver celestial particle vortex handoff
-12. `photo-b-reconstruct` (`0.90–0.955`): Organic spiral ribbons converging onto Portrait B
-13. `photo-b-rest` (`0.955–1.00`): Sharp Portrait B resting plateau in Photographic Stillness
+### Implemented Gate 4 13-beat unified progression (`GATE4_CHAPTERS`)
+1. `prologue-bloom` (`0.00–0.055`): Midnight Awakening constellation spark gathering toward Photograph 01
+2. `photo-01-stillness` (`0.055–0.135`): Sharp Photograph 01 resting plateau with localized tap reveal
+3. `living-rose-awakening` (`0.135–0.215`): Photograph 01 particle dissolve -> rosebud surface formation -> solid bud handoff
+4. `rose-full-bloom` (`0.215–0.295`): Organic staggered blooming -> macro core close-up -> individual petal detachment
+5. `photo-02-petal-arrival` (`0.295–0.365`): Detached petals converging seamlessly onto Photograph 02 resting state
+6. `silk-ribbon-reveal` (`0.365–0.460`): Five procedural deformable silk ribbons sweep aside to reveal Photograph 03
+7. `spatial-memory-gallery` (`0.460–0.570`): Curved 3D parabolic spatial gallery (tappable individual memory focus)
+8. `crystal-memory-reveal` (`0.570–0.665`): Six-blade Fresnel crystal sculpture opens smoothly around Photograph 04
+9. `floating-petals-photo-05` (`0.665–0.745`): Blush botanical drift arriving gently onto Photograph 05
+10. `celestial-photo-06` (`0.745–0.835`): Sapphire-violet celestial particle vortex reconstructing Photograph 06
+11. `mosaic-flight-gather` (`0.835–0.895`): Collection photographs launch as curved 3D miniature streams
+12. `mosaic-assembly` (`0.895–0.955`): Deterministic regional mosaic (`216–816` tiles, individual tile zoom/focus on tap)
+13. `hero-photo-07-finale` (`0.955–1.00`): Pullback from mosaic into the crisp Hero Photograph 07 centerpiece
+
+*(See `docs/PHOTO_COLLECTION_ARCHITECTURE.md`, `docs/MOSAIC_ENGINE.md`, `docs/MEMORY_GALLERY.md`, and `docs/ARTISTIC_REVEALS.md`.)*

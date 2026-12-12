@@ -25,6 +25,8 @@ dist-ssr
 
 # Private assets, local environment, and private artifacts
 .local-assets/
+src/assets/image*
+src/assets/test-*
 .env*
 !.env.example
 artifacts/private/

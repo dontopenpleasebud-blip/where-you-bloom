@@ -3,11 +3,13 @@ EnvironmentDirector consumes shared timeline progress, camera pose, continuous b
 
 Flower geometry (implemented in Gate 3A/3B): `38` instanced obovate parametric petal surfaces (`PetalGeometry.ts` + `PetalMaterial.ts`) with tapered roots, longitudinal curvature, transverse cupping, subtle asymmetry, soft lip reflex, coherent GPU finite-difference normals under deformation, emerald calyx + `5` `YXZ` clasping sepals, curved stem, `3` leaves, and stamen heart (`FlowerEngine.ts`). Uses ruby velvet bounce lighting, soft irregular veining, backlit subsurface scattering (`sss`, `rimSss`), translucent rims, and zero plastic glare.
 
-Five synchronized living environments (`EnvironmentDirector.ts` + `BotanicalChoreography.ts`):
+Seven synchronized living environments (`EnvironmentDirector.ts` + `UniverseChoreography.ts`):
 1. `Midnight Awakening`: deep plum void with sparse pinpoint warm constellation nucleus and soft central glow.
 2. `Botanical Bloom`: rich rose/burgundy/champagne halo, backlit rim illumination, and restrained drifting pollen.
 3. `Floating Petals`: magenta/violet currents with weightless tumbling detached petals and mobile-safe bounded spread (`uNarrowScale`).
-4. `Celestial Transformation`: deep sapphire-violet-silver cosmos (`celestialShift`) transforming detached petal emission particles into cool starlight strands before Photo B arrival.
+4. `Celestial Transformation`: deep sapphire-violet-silver cosmos (`celestialShift`) transforming particle formations and mosaic flights in cool starlight.
 5. `Photographic Stillness`: photo-adaptive linear backdrop blending, calm low motion, and center foreground dust clearance keeping portraits crisp and untinted.
+6. `Silk Reveal`: dusty rose-plum atmospheric mist & warm directional sheen synchronized with curved ribbon crests.
+7. `Crystal Stillness`: silvery sapphire-champagne illumination highlighting translucent faceted crystal bevels before Photo 04 arrival.
 
-Camera motion sweeps continuously between distortion-free resting portrait framing, 3/4 rosebud/bloom inspection, elevated macro core exploration, and spatial vortex travel (`CameraDirector.ts`). Review at `360×800`, `390×844`, `430×932`, `768×1024`, `1440×900`, landscape, and physical phone. Real visual review and user approval are separate from code checks.
+Camera motion sweeps continuously between distortion-free resting portrait framing, 3/4 rosebud/bloom inspection, elevated macro core exploration, parabolic 3D memory gallery sweep, silk/crystal orbits, and dual-scale mosaic approach/pullback (`CameraDirector.ts`). Review at `360×800`, `390×844`, `430×932`, `768×1024`, `1440×900`, landscape, and physical phone. Real visual review and user approval are separate from code checks.

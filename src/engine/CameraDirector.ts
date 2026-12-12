@@ -18,6 +18,13 @@ export interface CameraUpdateInput {
   macroWeight: number;
   separationProgress: number;
   celestialShift: number;
+  galleryVisibility: number;
+  galleryFocused: boolean;
+  crystalVisibility: number;
+  ribbonVisibility: number;
+  mosaicVisibility: number;
+  mosaicAssemblyProgress: number;
+  mosaicHeroFade: number;
 }
 
 /**
@@ -124,43 +131,54 @@ export class CameraDirector {
     const transitFreedom = 1 - input.restingCalmness * 0.85;
     const aspectPad = this.aspect < 0.8 ? Math.pow(0.8 / Math.max(0.35, this.aspect), 0.52) : 1.0;
 
-    // Continuous Gate 3B botanical camera arc:
-    // - Photos A & B: flat level framing at photoBaseDist
-    // - Rosebud & bloom: glides closer (~3.4 * aspectPad) at elevated 3/4 angle
-    // - Macro exploration: intimate descent into luminous core (~1.85 * aspectPad)
-    // - Petal vortex & celestial drift: expands smoothly (~4.3 * aspectPad) to give flight room
-    const botPresence = smoothstep(0.30, 0.45, p) * (1 - smoothstep(0.86, 0.94, p));
+    // Botanical window mapped cleanly across Gate 4 (p = 0.145 -> 0.305)
+    const botPresence = smoothstep(0.145, 0.195, p) * (1 - smoothstep(0.285, 0.320, p));
     const macroW = clamp01(input.macroWeight);
-    const vortexPull = smoothstep(0.73, 0.81, p) * (1 - smoothstep(0.88, 0.95, p));
+    const vortexPull = smoothstep(0.265, 0.295, p) * (1 - smoothstep(0.308, 0.335, p));
 
-    const roseDist = (3.35 - 0.12 * smoothstep(0.45, 0.66, p)) * aspectPad;
-    const macroDist = 1.78 * aspectPad;
+    // Gate 4 artistic choreography weights
+    const silkSwing = input.ribbonVisibility * Math.sin(p * Math.PI * 10.0) * 0.28;
+    const galleryWide = input.galleryVisibility * (input.galleryFocused ? -0.35 : 0.72);
+    const crystalOrbit = input.crystalVisibility * (1 - smoothstep(0.605, 0.640, p)) * 0.42;
+    const mosaicCloser = input.mosaicVisibility * (1 - input.mosaicHeroFade) * 0.85;
+    const mosaicZoomOut = input.mosaicHeroFade * 0.22;
+
+    const baseRoseDist = this.aspect < 0.78 ? 3.68 : 3.35;
+    const roseDist = (baseRoseDist - 0.12 * smoothstep(0.19, 0.26, p)) * aspectPad;
+    const macroDist = (this.aspect < 0.78 ? 1.92 : 1.78) * aspectPad;
     const vortexDist = 4.25 * aspectPad;
 
     let baseDist = photoBaseDist + (roseDist - photoBaseDist) * botPresence;
     baseDist = baseDist + (macroDist - baseDist) * macroW;
     baseDist = baseDist + (vortexDist - baseDist) * vortexPull * 0.72;
+    baseDist += galleryWide - mosaicCloser * 0.65 + mosaicZoomOut;
+    if (input.galleryFocused) {
+      baseDist = Math.max(4.4, photoBaseDist * 1.02);
+    }
 
     const azAngle =
-      botPresence * (0.42 + smoothstep(0.44, 0.72, p) * 0.35 - vortexPull * 0.25) +
-      Math.sin(input.elapsedSeconds * 0.24) * 0.055 * motionScale * botPresence * (1 - macroW * 0.6);
+      botPresence * (0.42 + smoothstep(0.19, 0.26, p) * 0.35 - vortexPull * 0.25) +
+      crystalOrbit * 0.55 +
+      silkSwing * 0.45 +
+      Math.sin(input.elapsedSeconds * 0.24) * 0.05 * motionScale * transitFreedom;
     const elAngle =
-      botPresence * (0.34 + macroW * 0.40 - vortexPull * 0.12);
+      botPresence * (0.34 + macroW * 0.40 - vortexPull * 0.12) + crystalOrbit * 0.18;
 
     const cosEl = Math.cos(elAngle);
+    const rotPresence = Math.max(botPresence, crystalOrbit * 0.8, Math.abs(silkSwing) * 0.6);
     const orbitX =
-      Math.sin(azAngle) * cosEl * baseDist * botPresence +
-      Math.sin(p * Math.PI * 3.0) * 0.42 * input.vortexEnergy * motionScale +
+      Math.sin(azAngle) * cosEl * baseDist * rotPresence +
+      Math.sin(p * Math.PI * 4.0) * 0.36 * input.vortexEnergy * motionScale +
       Math.sin(input.elapsedSeconds * 0.28) * 0.04 * motionScale * transitFreedom;
     const orbitY =
-      Math.sin(elAngle) * baseDist * botPresence +
-      Math.cos(p * Math.PI * 2.2) * 0.16 * input.vortexEnergy * motionScale +
+      Math.sin(elAngle) * baseDist * rotPresence +
+      Math.cos(p * Math.PI * 3.0) * 0.14 * input.vortexEnergy * motionScale +
       Math.cos(input.elapsedSeconds * 0.22) * 0.03 * motionScale * transitFreedom;
     const orbitZ =
-      (botPresence > 0.001
-        ? photoBaseDist * (1 - botPresence) + Math.cos(azAngle) * cosEl * baseDist * botPresence
-        : photoBaseDist) +
-      Math.sin(p * Math.PI) * 0.10 * transitFreedom * motionScale;
+      (rotPresence > 0.001
+        ? baseDist * (1 - rotPresence) + Math.cos(azAngle) * cosEl * baseDist * rotPresence
+        : baseDist) +
+      Math.sin(p * Math.PI) * 0.08 * transitFreedom * motionScale;
 
     const parallaxX = input.hoverX * 0.14 * motionScale * transitFreedom;
     const parallaxY = input.hoverY * 0.09 * motionScale * transitFreedom;

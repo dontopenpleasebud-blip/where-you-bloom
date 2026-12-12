@@ -96,13 +96,13 @@ export function sampleFlowerTargets(
   const SQRT2_FRAC = 0.41421356237309515;
 
   for (let i = 0; i < safeCount; i++) {
-    // Spread particle counts cleanly across petals while weighting slightly toward outer visible rims
-    const petalIdx = Math.min(petalCount - 1, Math.floor((i * petalCount) / safeCount));
+    // Interleave across all petals so reduced-budget drawRange subsets cover every whorl uniformly
+    const petalIdx = i % petalCount;
     petalIndices[i] = petalIdx;
     const petal = petalConfigs[petalIdx];
 
     // Quasi-random deterministic low-discrepancy coordinates over petal surface (u in [-1, 1], v in [0, 1])
-    const localIdx = i - Math.floor((petalIdx * safeCount) / petalCount);
+    const localIdx = Math.floor(i / petalCount);
     const hU = (localIdx * PHI + petalIdx * 0.2713) % 1;
     const hV = (localIdx * SQRT2_FRAC + petalIdx * 0.5179) % 1;
 

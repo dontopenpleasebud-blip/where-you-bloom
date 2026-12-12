@@ -2,14 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { DevDiagnosticsPanel } from './components/DevDiagnosticsPanel.tsx';
 import { ExperienceCanvas } from './components/ExperienceCanvas.tsx';
 import { NarrativeOverlay } from './components/NarrativeOverlay.tsx';
+import {
+  clearCachedDirectoryHandle,
+  isLocalhostOrigin,
+  loadCachedDirectoryHandle,
+  readImagesFromDirectoryHandle,
+} from './engine/LocalPhotoCache.ts';
 import type { RenderEngine } from './engine/RenderEngine.ts';
 import {
   DEFAULT_FLOWER_INSPECTION_STATE,
   DEFAULT_GATE2_TUNING,
-  GATE2_CHAPTERS,
+  GATE4_CHAPTERS,
   type EngineDiagnosticsSnapshot,
   type FlowerInspectionState,
   type Gate2TuningParams,
+  type InspectionMode,
+  type PaletteOverrideMode,
   type PhotoMetadata,
   type QualityMode,
 } from './engine/types.ts';
@@ -20,6 +28,14 @@ function getSystemReducedMotion(): boolean {
   }
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
+
+const VALID_INSPECT_MODES = new Set<InspectionMode>([
+  'flower',
+  'gallery',
+  'mosaic',
+  'crystal',
+  'ribbon',
+]);
 
 const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   webglStatus: 'initializing',
@@ -33,7 +49,7 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     velocity: 0,
     isSettled: true,
     scrollDirection: 0,
-    activeChapterId: GATE2_CHAPTERS[0].id,
+    activeChapterId: GATE4_CHAPTERS[0].id,
     activeChapterIndex: 0,
     chapterProgress: 0,
     reducedMotion: false,
@@ -47,6 +63,7 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     ambientParticleCount: 900,
     medianFrameTimeMs: 0,
     p95FrameTimeMs: 0,
+    maxFrameTimeMs: 0,
     approxFps: 0,
     sampleCount: 0,
   },
@@ -61,8 +78,9 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     activePointerCount: 0,
   },
   activeSlotIndices: [0, 1, 2],
-  photoCount: 3,
+  photoCount: 7,
   activeSharpSlot: null,
+  activePhotoIndex: 0,
   sharpPhotoOpacity: 0,
   isAutoPlaying: false,
   tuning: { ...DEFAULT_GATE2_TUNING },
@@ -70,7 +88,12 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     ...DEFAULT_FLOWER_INSPECTION_STATE,
     config: { ...DEFAULT_FLOWER_INSPECTION_STATE.config },
   },
+  inspectionMode: 'none',
+  inspectionProgress: 0.5,
+  focusedPhoto: null,
   flowerStats: { petalCount: 38, vertexCount: 0 },
+  mosaicStats: { tileCount: 216, cols: 18, rows: 12 },
+  estimatedGpuMemoryMb: 12.0,
   drawCalls: 0,
   triangles: 0,
   points: 0,
@@ -87,8 +110,9 @@ export function App() {
   const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(
     getSystemReducedMotion,
   );
-  // Keep recipient-facing preview clean by default; toggle on demand via Controls pill.
   const [controlsVisible, setControlsVisible] = useState<boolean>(false);
+  const [reconnectFolderName, setReconnectFolderName] = useState<string | null>(null);
+  const cachedDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -104,6 +128,17 @@ export function App() {
     };
   }, []);
 
+  // Keyboard Escape cleanly dismisses focused photo inspection
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        engineRef.current?.clearFocusedPhoto();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const effectiveReducedMotion = reducedMotionOverride ?? systemReducedMotion;
 
   const syncPhotoMetadata = useCallback((engine: RenderEngine | null) => {
@@ -116,8 +151,30 @@ export function App() {
       syncPhotoMetadata(engine);
       if (engine && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
-        if (params.get('inspect') === 'flower') {
-          engine.updateFlowerInspection({ enabled: true });
+        const inspect = params.get('inspect') as InspectionMode | null;
+        if (inspect && VALID_INSPECT_MODES.has(inspect)) {
+          const pParam = Number(params.get('p'));
+          engine.setInspectionMode(
+            inspect,
+            Number.isFinite(pParam) ? pParam : inspect === 'mosaic' ? 0.92 : 0.55,
+          );
+        }
+        // On localhost dev, hydrate user-authorized folder handle if browser permission is already granted
+        if (isLocalhostOrigin()) {
+          void (async () => {
+            const handle = await loadCachedDirectoryHandle();
+            if (!handle || engineRef.current !== engine) return;
+            cachedDirHandleRef.current = handle;
+            const res = await readImagesFromDirectoryHandle(handle, false);
+            if (engineRef.current !== engine) return;
+            if (res.files.length > 0) {
+              await engine.addLocalPhotos(res.files, undefined, true);
+              syncPhotoMetadata(engine);
+              setReconnectFolderName(null);
+            } else if (res.needsPermissionPrompt) {
+              setReconnectFolderName(res.folderName);
+            }
+          })();
         }
       }
     },
@@ -161,20 +218,45 @@ export function App() {
     engineRef.current?.triggerAccessibleTap();
   }, []);
 
+  const handleReturnFromFocus = useCallback(() => {
+    engineRef.current?.clearFocusedPhoto();
+  }, []);
+
+  const handleFocusPhoto = useCallback((photoIndex: number) => {
+    engineRef.current?.focusPhotoByIndex(photoIndex, 'gallery');
+  }, []);
+
   const handleQualityModeChange = useCallback((mode: QualityMode) => {
     engineRef.current?.setQualityMode(mode);
   }, []);
 
   const handleAddLocalFiles = useCallback(
-    async (files: FileList) => {
+    async (
+      files: FileList | readonly File[],
+      onProgress?: (loaded: number, total: number) => void,
+      replaceExisting = false,
+    ) => {
       const engine = engineRef.current;
       if (!engine) return { addedCount: 0, errors: ['Engine is not initialized.'] };
-      const res = await engine.addLocalPhotos(files);
+      const res = await engine.addLocalPhotos(files, onProgress, replaceExisting);
       syncPhotoMetadata(engine);
+      setReconnectFolderName(null);
       return res;
     },
     [syncPhotoMetadata],
   );
+
+  const handleReconnectFolder = useCallback(async () => {
+    const engine = engineRef.current;
+    const handle = cachedDirHandleRef.current;
+    if (!engine || !handle) return;
+    const res = await readImagesFromDirectoryHandle(handle, true);
+    if (res.files.length > 0) {
+      await engine.addLocalPhotos(res.files, undefined, true);
+      syncPhotoMetadata(engine);
+      setReconnectFolderName(null);
+    }
+  }, [syncPhotoMetadata]);
 
   const handleReplacePhoto = useCallback(
     async (index: number, file: File) => {
@@ -197,16 +279,62 @@ export function App() {
     [syncPhotoMetadata],
   );
 
+  const handleReorderPhoto = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.reorderPhoto(fromIndex, toIndex);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleSetHeroPhoto = useCallback(
+    (id: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setHeroPhoto(id);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleSetMosaicTarget = useCallback(
+    (id: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setMosaicTarget(id);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleSetPhotoCaption = useCallback(
+    (id: string, caption: string) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setPhotoCaption(id, caption);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
+  const handleSetPhotoEnvOverride = useCallback(
+    (id: string, mode: PaletteOverrideMode | null) => {
+      const engine = engineRef.current;
+      if (!engine) return;
+      engine.setPhotoEnvOverride(id, mode);
+      syncPhotoMetadata(engine);
+    },
+    [syncPhotoMetadata],
+  );
+
   const handleResetDefaults = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.resetToSyntheticDefaults();
     syncPhotoMetadata(engine);
   }, [syncPhotoMetadata]);
-
-  const handleAssignSlot = useCallback((slot: 0 | 1 | 2, photoIndex: number) => {
-    engineRef.current?.setSlotPhotoIndex(slot, photoIndex);
-  }, []);
 
   const handleUpdateTuning = useCallback((patch: Partial<Gate2TuningParams>) => {
     engineRef.current?.updateTuning(patch);
@@ -219,6 +347,15 @@ export function App() {
     [],
   );
 
+  const handleSetInspectionMode = useCallback(
+    (mode: InspectionMode, progress?: number) => {
+      engineRef.current?.setInspectionMode(mode, progress);
+    },
+    [],
+  );
+
+  const activePhotoMeta = photos[snapshot.activePhotoIndex];
+
   return (
     <>
       <ExperienceCanvas
@@ -229,19 +366,23 @@ export function App() {
       />
 
       <NarrativeOverlay
-        chapters={GATE2_CHAPTERS}
+        chapters={GATE4_CHAPTERS}
         activeChapterIndex={snapshot.timeline.activeChapterIndex}
         chapterProgress={snapshot.timeline.chapterProgress}
+        activePhotoCaption={snapshot.activeSharpSlot ? activePhotoMeta?.caption : undefined}
+        focusedPhoto={snapshot.focusedPhoto}
         reducedMotion={effectiveReducedMotion}
         isAutoPlaying={snapshot.isAutoPlaying}
         controlsVisible={controlsVisible}
-        isInspectionMode={snapshot.flowerInspection.enabled}
+        inspectionMode={snapshot.inspectionMode}
         onToggleReducedMotion={handleToggleReducedMotion}
         onToggleControls={handleToggleControls}
         onToggleAutoPlay={handleToggleAutoPlay}
         onJumpToChapter={handleJumpToChapter}
         onReplay={handleReplay}
         onAccessibleTap={handleAccessibleTap}
+        onReturnFromFocus={handleReturnFromFocus}
+        onAccessibleInspectFeatured={() => handleFocusPhoto(snapshot.activePhotoIndex)}
       />
 
       <DevDiagnosticsPanel
@@ -253,13 +394,25 @@ export function App() {
         onAddLocalFiles={handleAddLocalFiles}
         onReplacePhoto={handleReplacePhoto}
         onRemovePhoto={handleRemovePhoto}
-        onResetDefaults={handleResetDefaults}
-        onAssignSlot={handleAssignSlot}
+        onReorderPhoto={handleReorderPhoto}
+        onSetHeroPhoto={handleSetHeroPhoto}
+        onSetMosaicTarget={handleSetMosaicTarget}
+        onSetPhotoCaption={handleSetPhotoCaption}
+        onSetPhotoEnvOverride={handleSetPhotoEnvOverride}
+        onResetDefaults={() => {
+          void clearCachedDirectoryHandle();
+          cachedDirHandleRef.current = null;
+          setReconnectFolderName(null);
+          handleResetDefaults();
+        }}
+        reconnectFolderName={reconnectFolderName}
+        onReconnectFolder={handleReconnectFolder}
         onScrubProgress={handleScrubProgress}
         onToggleAutoPlay={handleToggleAutoPlay}
         onReplay={handleReplay}
         onUpdateTuning={handleUpdateTuning}
         onUpdateFlowerInspection={handleUpdateFlowerInspection}
+        onSetInspectionMode={handleSetInspectionMode}
       />
     </>
   );

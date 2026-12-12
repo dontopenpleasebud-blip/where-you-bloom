@@ -1,20 +1,28 @@
 import type { CSSProperties } from 'react';
-import type { ChapterDefinition } from '../engine/types.ts';
+import type {
+  ChapterDefinition,
+  FocusedPhotoState,
+  InspectionMode,
+} from '../engine/types.ts';
 
 export interface NarrativeOverlayProps {
   chapters: readonly ChapterDefinition[];
   activeChapterIndex: number;
   chapterProgress: number;
+  activePhotoCaption?: string;
+  focusedPhoto: FocusedPhotoState | null;
   reducedMotion: boolean;
   isAutoPlaying: boolean;
   controlsVisible: boolean;
-  isInspectionMode: boolean;
+  inspectionMode: InspectionMode;
   onToggleReducedMotion: () => void;
   onToggleControls: () => void;
   onToggleAutoPlay: () => void;
   onJumpToChapter: (chapterId: string) => void;
   onReplay: () => void;
   onAccessibleTap: () => void;
+  onReturnFromFocus: () => void;
+  onAccessibleInspectFeatured: () => void;
 }
 
 function clamp01(val: number): number {
@@ -34,30 +42,46 @@ function splitEditorialTitle(title: string): { lead: string; italicTail: string 
   };
 }
 
+const INSPECT_LABELS: Record<InspectionMode, string> = {
+  none: '',
+  flower: 'Botanical Study · Living Rose',
+  gallery: 'Spatial Study · 3D Memory Gallery',
+  mosaic: 'Mosaic Study · Computational Composition',
+  crystal: 'Optical Study · Crystal Enclosure',
+  ribbon: 'Kinetic Study · Silk Ribbon Reveal',
+};
+
 /**
- * Editorial scroll-driven storytelling overlay keeping portraits and the
- * living rose unobstructed with generous breathing room and quiet controls.
+ * Editorial scroll-driven storytelling shell preserving unobstructed portraits,
+ * smooth focus exploration controls, and clean recipient framing.
  */
 export function NarrativeOverlay({
   chapters,
   activeChapterIndex,
   chapterProgress,
+  activePhotoCaption,
+  focusedPhoto,
   reducedMotion,
   isAutoPlaying,
   controlsVisible,
-  isInspectionMode,
+  inspectionMode,
   onToggleReducedMotion,
   onToggleControls,
   onToggleAutoPlay,
   onJumpToChapter,
   onReplay,
   onAccessibleTap,
+  onReturnFromFocus,
+  onAccessibleInspectFeatured,
 }: NarrativeOverlayProps) {
   const currentChapter = chapters[activeChapterIndex] ?? chapters[0];
   const isOpening = activeChapterIndex === 0;
   const isEnd = activeChapterIndex === chapters.length - 1;
+  const isInteractiveChapter =
+    currentChapter?.id === 'spatial-memory-gallery' ||
+    currentChapter?.id === 'mosaic-assembly';
+  const isInspecting = inspectionMode !== 'none';
 
-  // Smooth scroll-synchronized reveal envelope within each chapter beat
   const enterT = clamp01(chapterProgress / 0.16);
   const exitT = clamp01((1 - chapterProgress) / 0.14);
   const revealFactor = reducedMotion
@@ -75,6 +99,10 @@ export function NarrativeOverlay({
   } as CSSProperties;
 
   const titleParts = splitEditorialTitle(currentChapter.title);
+  const displayCopy =
+    activePhotoCaption && activePhotoCaption.trim().length > 0
+      ? activePhotoCaption
+      : currentChapter.subtitle;
 
   return (
     <div className="experience-shell">
@@ -87,8 +115,8 @@ export function NarrativeOverlay({
           <span className="shell-header__title">
             Where You <em className="editorial-em">Bloom</em>
           </span>
-          {isInspectionMode && (
-            <span className="shell-header__tag">Botanical Study · Isolated View</span>
+          {isInspecting && (
+            <span className="shell-header__tag">{INSPECT_LABELS[inspectionMode]}</span>
           )}
         </div>
 
@@ -123,7 +151,7 @@ export function NarrativeOverlay({
         </div>
       </header>
 
-      {!isInspectionMode && (
+      {!isInspecting && (
         <nav
           className="chapter-rail"
           aria-label="Timeline chapters"
@@ -162,7 +190,40 @@ export function NarrativeOverlay({
         ))}
       </main>
 
-      {!isInspectionMode && currentChapter && (
+      {/* Focused single-memory / mosaic-tile bar (non-blocking, Escape or button returns safely) */}
+      {focusedPhoto && (
+        <div
+          className="cinematic-caption focus-bar"
+          role="dialog"
+          aria-label="Focused memory view"
+          aria-live="polite"
+        >
+          <div className="cinematic-caption__inner">
+            <p className="cinematic-caption__label">
+              {focusedPhoto.source === 'mosaic' && focusedPhoto.tileRow && focusedPhoto.tileCol
+                ? `Mosaic Tile (${focusedPhoto.tileRow}, ${focusedPhoto.tileCol})`
+                : 'Focused Memory'}
+            </p>
+            <h2 className="cinematic-caption__heading focus-bar__title">
+              {focusedPhoto.label}
+            </h2>
+            {focusedPhoto.caption && (
+              <p className="cinematic-caption__copy">{focusedPhoto.caption}</p>
+            )}
+            <div className="cinematic-caption__actions" data-ui-interactive="true">
+              <button
+                type="button"
+                className="shell-button shell-button--primary"
+                onClick={onReturnFromFocus}
+              >
+                Return to story
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!isInspecting && !focusedPhoto && currentChapter && (
         <div className="cinematic-caption" aria-live="polite" style={captionStyle}>
           <div className="cinematic-caption__inner">
             <p className="cinematic-caption__label">{currentChapter.label}</p>
@@ -170,16 +231,16 @@ export function NarrativeOverlay({
               {titleParts.lead}
               <em className="editorial-em">{titleParts.italicTail}</em>
             </h1>
-            <p className="cinematic-caption__copy">{currentChapter.subtitle}</p>
+            <p className="cinematic-caption__copy">{displayCopy}</p>
 
-            {(isOpening || isEnd) && (
+            {(isOpening || isEnd || isInteractiveChapter) && (
               <div className="cinematic-caption__actions" data-ui-interactive="true">
                 {isOpening && (
                   <>
                     <button
                       type="button"
                       className="shell-button shell-button--primary"
-                      onClick={() => onJumpToChapter(chapters[2]?.id ?? 'photo-a-rest')}
+                      onClick={() => onJumpToChapter(chapters[1]?.id ?? 'photo-01-rest')}
                     >
                       Begin journey
                     </button>
@@ -193,6 +254,16 @@ export function NarrativeOverlay({
                       </button>
                     )}
                   </>
+                )}
+
+                {isInteractiveChapter && (
+                  <button
+                    type="button"
+                    className="shell-button"
+                    onClick={onAccessibleInspectFeatured}
+                  >
+                    Inspect featured memory
+                  </button>
                 )}
 
                 {isEnd && (

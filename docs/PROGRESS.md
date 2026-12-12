@@ -178,6 +178,46 @@
 - **User approval:** accepted as technical foundation for further development (independent user visual approval & physical smartphone validation remain pending)
 - **Next gate (do not start without approval):** Gate 4 — The Photographic Universe (`prompts/04_MOSAIC.md`) — authorized
 
+## Gate 4 — The Photographic Universe (`4A / 4B / 4C`) (implemented, awaiting user visual & mobile approval)
+- **Date & baseline rollback reference:** 2026-12-12; built on Gate 3 local baseline commit `a1dafd7` (`a1dafd70e7f4f9028510dffd58525d6660aa04a0`, message: `gate-3-botanical: working living flower and continuous transformations`). Gate 4 prompt formalized in `prompts/04_MOSAIC.md`.
+- **Investigations & security/UX fixes resolved:**
+  - Verified the `"Unauthorized"` floating pill in earlier captures came from `vite-plugin-devtools` in serve mode; set `devtools: showViteDevtools ? { apply: 'serve' } : false` in `vite.config.ts` (`VITE_SHOW_DEVTOOLS=true` opts in explicitly) without bypassing auth checks or exposing `.local-assets/`, verified `403` for both `/.local-assets/test-photos/test-01.jpg` and `/@fs/.../test-01.jpg`.
+  - Eliminated the transient `100 ms` Gate 3 preset-switch frame spike by replacing static per-target attributes with fixed `64000`-capacity GPU dual buffers (`ParticleEngine.ts`: `ensureFormationPair(src, dst)` cache-keyed uploads + O(1) `geometry.setDrawRange(0, count)`) paired with deterministic Fisher-Yates prefixed sampling (`PhotoSampler.ts`) and interleaved round-robin petal sampling (`FlowerFormationSampler.ts`) so `16k / 34k / 64k` tiers stay spatially uniform across all viewports without top-band clipping.
+- **Scope & files changed (Gate 4A + 4B + 4C):**
+  - Dynamic 1–15 collection & choreography (`src/engine/`): added `CollectionState.ts`, `UniverseChoreography.ts` (`13`-beat `GATE4_CHAPTERS`, 7 featured resting states, 7 synchronized environments); expanded `SyntheticPhotos.ts` (`7` procedural studies: `4:5`, `4:3`, `3:4`, `1:1`, `3:4`, `16:10`, `4:5`), `AssetManager.ts` (`MAX_COLLECTION_PHOTOS = 15`, multi-file local progress callbacks, Hero/Mosaic selection, caption & env overrides, `1024×1024` `4×4` packed tile atlas, bounded texture release), `QualityManager.ts` (`maxFrameTimeMs` + `mosaicCols`/`mosaicRows`), `EnvironmentDirector.ts` (`7` environments incl. `Silk Reveal` & `Crystal Stillness`), `CameraDirector.ts`, `RenderEngine.ts`, and `types.ts`.
+  - Spatial Gallery, Mosaic & Artistic Reveals (`src/engine/`): `gallery/MemoryGalleryEngine.ts` (`<= 15`-card parabolic 3D arc with raycast focus inspection), `mosaic/MosaicAssigner.ts` + `mosaic/MosaicEngine.ts` (regional linear RGB/luminance matcher, `3×3` repetition penalty, bounded tinting `<= 0.45`, single-draw-call `216–816` `InstancedMesh`, overlap-free tile focus view), `reveals/CrystalMemoryEngine.ts` (`6`-blade Fresnel enclosure), `reveals/LivingRibbonEngine.ts` (`5`-strand procedural silk ribbons with finite-difference GPU normals + CPU twin).
+  - Shell & Controls (`src/components/`, `src/App.tsx`, `src/index.css`): added `Escape`/button focus dialog in `NarrativeOverlay.tsx`, non-clipping bottom reveal CSS fix, full collection ordering/caption/Hero/Mosaic/env-override UI, tuning sliders, `6` isolated subsystem inspection modes (`?inspect=flower|gallery|mosaic|crystal|ribbon`), and live VRAM/draw-call/max-frame telemetry in `DevDiagnosticsPanel.tsx`.
+  - Unit tests (`src/engine/__tests__/`): added `CollectionState.test.ts`, `MosaicAssigner.test.ts`, `RibbonDeformation.test.ts`, `UniverseChoreography.test.ts`; extended `PhotoSampler.test.ts` & `TimelineDirector.test.ts`.
+  - Documentation (`docs/`): created `PHOTO_COLLECTION_ARCHITECTURE.md`, `MOSAIC_ENGINE.md`, `MEMORY_GALLERY.md`, `ARTISTIC_REVEALS.md`, `prompts/04_MOSAIC.md`; updated `MASTER_CHECKLIST.md`, `TECHNICAL_ARCHITECTURE.md`, `STORYBOARD_TRANSITIONS.md`, `PHOTO_EXPERIENCE.md`, `ATMOSPHERE_VISUAL_STANDARDS.md`, and `PROGRESS.md`.
+- **Commands & actual results:**
+  - `npm test` (`node --test src/engine/__tests__/*.test.ts`) → **passed (`40/40` tests across `13` suites, `0` failures, `~1550 ms`)**.
+  - `npm run lint` (`eslint .`) → **passed (exit code `0`, `0` errors/warnings)**.
+  - `npm run build` (`tsc -b && vite build`) → **passed (`48` modules, `dist/assets/index-BLD2sNTm.js` `972.18 kB` / gzip `261.81 kB`, built in `510 ms`)**.
+- **Post-review mobile rose & local folder refinements (verified `390×844` captures in `scratch/mobile-rose/`):**
+  - Fixed semi-transparent petal detachment depth punch-out (`PetalMaterial.ts`: smooth `detachFade` to `0.0`; `FlowerEngine.ts`: `depthWrite = false` & `renderOrder = 3` once fading/detaching), suppressed ghost `rosebud`/`detached-petals` dot-cloud overlap (`UniverseChoreography.ts`: `solidRoseMask * 0.97` across `0.178..0.308`), softened `petals-to-photo` blush/champagne swirl (`ParticleEngine.ts`), widened `390×844` portrait rose distance (`CameraDirector.ts`), and scoped photo captions strictly to sharp photo plateaus (`App.tsx`).
+  - Added localhost-only Browser File System Access folder loader (`Load test-photos folder`, drag-and-drop support, and opt-in IndexedDB handle persistence in `LocalPhotoCache.ts` for `localhost` reloads) without relaxing Vite `403` HTTP restrictions on `.local-assets/`.
+- **Browser validation, security & gesture checks (`http://localhost:5174/`, Playwright `chromium-1248`, WebGL 2 D3D11 ANGLE):**
+  - **0 console errors, 0 console warnings, 0 page errors** across full progression, reverse progression (`0.985 → 0.515`), `1/3/15/7` file uploads (`loaded1Header: "(1/15)"`, `loaded3Header: "(3/15)"`, `loaded15Header: "(15/15)"`, `restored7Header: "(7/15)"`, 15-cap guard `"Maximum of 15 photographs reached."`), gallery focus (`galleryFocusVisible: true`), mosaic tile focus (`mosaicFocusVisible: true`), scroll-then-tap rejection (`focusAfterScrollTap: false`), and `WEBGL_lose_context` recovery (`lostFallbackVisible: true`, `restoredCanvasPresent: true`).
+  - HTTP private-directory isolation: `GET /.local-assets/test-photos/test-01.jpg` → **`403`**; `GET /@fs/.../test-01.jpg` → **`403`**.
+  - Responsive horizontal overflow (`overflowX > innerWidth`): `false` across all 5 tested viewports (`360×800`, `390×844`, `430×932`, `768×1024`, `844×390` landscape).
+- **Screenshots & continuous recording (synthetic non-private data only):**
+  - Directory: `C:\Users\BHARGAV\.gemini\antigravity\brain\c4ecc31e-15d9-484c-b5d8-6c5a459b494c\scratch\gate4\`
+  - Sequence captures (`1440×900`): `01-clean-opening-no-badge.png`, `02-photo-01-rest.png`, `03-rose-bloom.png`, `04-rose-to-photo-02.png`, `05-ribbon-reveal.png`, `06-ribbon-to-photo-03.png`, `07-spatial-gallery.png`, `08-gallery-focused-photo.png`, `09-crystal-before-reveal.png`, `10-crystal-revealed-photo-04.png`, `11-photo-06-celestial.png`, `12-floating-mosaic-tiles.png`, `13-partial-mosaic-assembly.png`, `14-completed-mosaic.png`, `15-mosaic-tile-focused.png`, `16-macro-mosaic-zoom.png`, `17-hero-photo-07-rest.png`.
+  - Responsive captures: `vp-360x800-gallery.png`, `vp-390x844-crystal.png`, `vp-430x932-mosaic.png`, `vp-768x1024-ribbon.png`, `vp-844x390-landscape-mosaic.png`.
+  - Continuous screen recording: `gate4-forward-reverse.webm` (`1,634,944` bytes, continuous forward & reverse progression).
+- **Measured WebGL 2 performance (`1440×900 @ DPR 1.00`, `refined: 64,000 + 1,800`, `816` (`34×24`) mosaic tiles, `38` petals / `26,074` verts, `activeLoopCount: 1`):**
+  - `Silk Ribbons + Photo 03` (`p=0.402`): `4` draw calls, `3,456` tris, `~17.2 MB` (`4 tex`), **`16.7 / 17.3 / 17.9 ms` (`med / p95 / max`, `~60 fps`)**
+  - `Spatial 3D Gallery` (`p=0.515`): `10` draw calls, `1,230` tris, `~28.2 MB` (`9 tex`), **`16.6 / 17.8 / 83.3 ms` (`~60 fps`; `83.3 ms` single transient frame during initial gallery GPU texture uploads)**
+  - `Crystal Reveal + Photo 04` (`p=0.605`): `9` draw calls, `3,064` tris, `~17.2 MB` (`4 tex`), **`16.7 / 17.1 / 17.2 ms` (`~60 fps`)**
+  - `Mosaic Assembly` (`p=0.905`): `4` draw calls, `2,848` tris, `~15.0 MB` (`3 tex`), **`16.7 / 17.6 / 34.0 ms` (`~60 fps`)**
+  - `Hero Photo 07 Rest` (`p=0.985`): `4` draw calls, `1,218` tris, `~15.0 MB` (`3 tex`), **`16.7 / 16.9 / 17.2 ms` (`~60 fps`)**
+- **Untested items, known tradeoffs & Gate 5 recommendations:**
+  - **User's 7 private photographs** (`.local-assets/test-photos/test-01..07.jpg`) have **not** been opened or visually evaluated by the automated agent (by privacy rule) and await user manual selection in the local browser drawer.
+  - **Physical smartphone hardware performance & touch inertia** (real mobile GPU fill-rate, physical `2–3×` DPR, iOS/Android Safari scroll momentum) remains **unverified** (emulated viewports only test layout & synthetic input).
+  - Recommended Gate 5 work: enchanted garden biome, birthday cake & interactive candles, personal letter presentation, memory tree finale, and opt-in audio architecture built on the unified `GATE4_CHAPTERS` timeline.
+- **User approval:** pending (Gate 4 review & manual 7-photo / physical-phone validation requested)
+- **Next gate (do not start without approval):** Gate 5 — Enchanted Garden, Cake & Finale
+
 ## Required checkpoint entry template
 - Gate, date and commit / rollback reference:
 - Scope and files changed:

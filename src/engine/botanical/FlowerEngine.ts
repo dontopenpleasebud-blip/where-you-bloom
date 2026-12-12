@@ -271,6 +271,14 @@ export class FlowerEngine {
     this.heartMaterial.transparent = heartAlpha < 0.99;
     this.heartMaterial.opacity = heartAlpha;
 
+    // Disable depthWrite while fading or detaching so translucent floating petals
+    // never carve background-colored silhouettes out of particles behind them.
+    const isSolidWhole = alpha >= 0.96 && sep < 0.06;
+    this.petalMaterialHandle.material.depthWrite = isSolidWhole;
+    if (this.petalMesh) {
+      this.petalMesh.renderOrder = isSolidWhole ? 1 : 3;
+    }
+
     // Update petal shader uniforms
     const u = this.petalMaterialHandle.material.uniforms;
     u.uBloomProgress.value = bloom;
