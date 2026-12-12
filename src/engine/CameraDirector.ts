@@ -15,6 +15,8 @@ export interface CameraUpdateInput {
   vortexEnergy: number;
   restingCalmness: number;
   flowerOpacity: number;
+  flowerFormMorph?: number;
+  orbitVisibility?: number;
   macroWeight: number;
   separationProgress: number;
   celestialShift: number;
@@ -131,12 +133,16 @@ export class CameraDirector {
     const transitFreedom = 1 - input.restingCalmness * 0.85;
     const aspectPad = this.aspect < 0.8 ? Math.pow(0.8 / Math.max(0.35, this.aspect), 0.52) : 1.0;
 
-    // Botanical window mapped cleanly across Gate 4 (p = 0.145 -> 0.305)
-    const botPresence = smoothstep(0.145, 0.195, p) * (1 - smoothstep(0.285, 0.320, p));
+    // Gate 4R Botanical window starts cleanly at p = 0.715 and stays active into the final orbit
+    const botPresence = smoothstep(0.715, 0.744, p);
     const macroW = clamp01(input.macroWeight);
-    const vortexPull = smoothstep(0.265, 0.295, p) * (1 - smoothstep(0.308, 0.335, p));
+    const vortexPull = clamp01(input.separationProgress);
+    const formMorph = input.flowerFormMorph ?? 0;
+    const lotusApproach =
+      smoothstep(0.856, 0.892, p) * (1 - smoothstep(0.916, 0.946, p));
+    const orbitW = clamp01(input.orbitVisibility ?? 0);
 
-    // Gate 4 artistic choreography weights
+    // Gate 4 isolated inspection/secondary choreography weights
     const silkSwing = input.ribbonVisibility * Math.sin(p * Math.PI * 10.0) * 0.28;
     const galleryWide = input.galleryVisibility * (input.galleryFocused ? -0.35 : 0.72);
     const crystalOrbit = input.crystalVisibility * (1 - smoothstep(0.605, 0.640, p)) * 0.42;
@@ -144,35 +150,44 @@ export class CameraDirector {
     const mosaicZoomOut = input.mosaicHeroFade * 0.22;
 
     const baseRoseDist = this.aspect < 0.78 ? 3.68 : 3.35;
-    const roseDist = (baseRoseDist - 0.12 * smoothstep(0.19, 0.26, p)) * aspectPad;
+    const roseDist = (baseRoseDist - 0.12 * smoothstep(0.742, 0.790, p)) * aspectPad;
     const macroDist = (this.aspect < 0.78 ? 1.92 : 1.78) * aspectPad;
-    const vortexDist = 4.25 * aspectPad;
+    const vortexDist = 4.35 * aspectPad;
+    const orbitDist = (this.aspect < 0.78 ? 5.35 : 4.85) * aspectPad;
 
     let baseDist = photoBaseDist + (roseDist - photoBaseDist) * botPresence;
     baseDist = baseDist + (macroDist - baseDist) * macroW;
     baseDist = baseDist + (vortexDist - baseDist) * vortexPull * 0.72;
+    baseDist = baseDist + (2.35 * aspectPad - baseDist) * lotusApproach * 0.45;
+    baseDist = baseDist + (orbitDist - baseDist) * orbitW;
     baseDist += galleryWide - mosaicCloser * 0.65 + mosaicZoomOut;
     if (input.galleryFocused) {
       baseDist = Math.max(4.4, photoBaseDist * 1.02);
     }
 
+    const celSpin = Math.max(0, formMorph - 1.0) * 0.24;
     const azAngle =
-      botPresence * (0.42 + smoothstep(0.19, 0.26, p) * 0.35 - vortexPull * 0.25) +
+      botPresence *
+        (0.38 +
+          smoothstep(0.742, 0.818, p) * 0.34 -
+          vortexPull * 0.22 +
+          celSpin * Math.sin(input.elapsedSeconds * 0.18 * motionScale)) +
       crystalOrbit * 0.55 +
       silkSwing * 0.45 +
       Math.sin(input.elapsedSeconds * 0.24) * 0.05 * motionScale * transitFreedom;
     const elAngle =
-      botPresence * (0.34 + macroW * 0.40 - vortexPull * 0.12) + crystalOrbit * 0.18;
+      botPresence * (0.34 + macroW * 0.38 + lotusApproach * 0.24 - vortexPull * 0.14 - orbitW * 0.12) +
+      crystalOrbit * 0.18;
 
     const cosEl = Math.cos(elAngle);
     const rotPresence = Math.max(botPresence, crystalOrbit * 0.8, Math.abs(silkSwing) * 0.6);
     const orbitX =
       Math.sin(azAngle) * cosEl * baseDist * rotPresence +
-      Math.sin(p * Math.PI * 4.0) * 0.36 * input.vortexEnergy * motionScale +
+      Math.sin(p * Math.PI * 4.0) * 0.30 * input.vortexEnergy * motionScale * (1 - orbitW * 0.75) +
       Math.sin(input.elapsedSeconds * 0.28) * 0.04 * motionScale * transitFreedom;
     const orbitY =
       Math.sin(elAngle) * baseDist * rotPresence +
-      Math.cos(p * Math.PI * 3.0) * 0.14 * input.vortexEnergy * motionScale +
+      Math.cos(p * Math.PI * 3.0) * 0.12 * input.vortexEnergy * motionScale * (1 - orbitW * 0.75) +
       Math.cos(input.elapsedSeconds * 0.22) * 0.03 * motionScale * transitFreedom;
     const orbitZ =
       (rotPresence > 0.001
@@ -183,10 +198,10 @@ export class CameraDirector {
     const parallaxX = input.hoverX * 0.14 * motionScale * transitFreedom;
     const parallaxY = input.hoverY * 0.09 * motionScale * transitFreedom;
 
-    const portraitLiftY = this.aspect < 0.75 ? -0.10 : -0.02;
+    const portraitLiftY = this.aspect < 0.75 ? -0.06 : 0.0;
     const targetY =
       portraitLiftY * (1 - botPresence) +
-      (0.06 + macroW * 0.18 + vortexPull * 0.14) * botPresence;
+      (0.08 + macroW * 0.16 + vortexPull * 0.10 - orbitW * 0.06) * botPresence;
 
     this.camera.position.set(
       orbitX + parallaxX,

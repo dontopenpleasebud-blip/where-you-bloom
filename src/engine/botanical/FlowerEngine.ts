@@ -206,6 +206,7 @@ export class FlowerEngine {
     opacity: number;
     scale?: number;
     celestialShift: number;
+    formMorph?: number;
     tapStrength: number;
     tapWorldPos: THREE.Vector3;
     lighting?: {
@@ -254,9 +255,11 @@ export class FlowerEngine {
       pivot.rotation.x = -0.12 + sepalOpen * 1.18;
     }
 
-    // Fade stem & foliage gently when petals fly apart into the botanical vortex
-    const stemVisibility = 1 - smoothstep(0.18, 0.65, sep);
-    const heartVisibility = 1 - smoothstep(0.02, 0.28, sep);
+    // Keep stem/leaves visible cleanly for Rose & Lotus, gently fade out once orbital Celestial Star Flower hovers in space
+    const formMorph = clamp(params.formMorph ?? 0, 0, 2);
+    const orbitalLift = Math.max(0, formMorph - 1.05) / 0.95;
+    const stemVisibility = (1 - smoothstep(0.18, 0.65, sep)) * (1 - smoothstep(0.1, 0.75, orbitalLift));
+    const heartVisibility = (1 - smoothstep(0.02, 0.28, sep)) + smoothstep(0.9, 1.8, formMorph);
     const foliageAlpha = alpha * stemVisibility;
     const heartAlpha = alpha * heartVisibility;
     const showFoliage = foliageAlpha > 0.02;
@@ -300,6 +303,11 @@ export class FlowerEngine {
       : params.config.keyIntensity;
     u.uOpacity.value = alpha;
     u.uCelestialShift.value = clamp(params.celestialShift, 0, 1);
+    u.uFormMorph.value = formMorph;
+    const celHeartT = smoothstep(0.6, 1.6, formMorph);
+    this.heartMaterial.color.set('#dba67e').lerp(new THREE.Color('#c8e2ff'), celHeartT);
+    this.heartMaterial.emissive.set('#5a2634').lerp(new THREE.Color('#7db4ff'), celHeartT);
+    this.heartMaterial.emissiveIntensity = 0.45 + Math.max(0, formMorph - 0.5) * 1.15;
 
     if (params.lighting) {
       u.uKeyLightDir.value.copy(params.lighting.keyDir);

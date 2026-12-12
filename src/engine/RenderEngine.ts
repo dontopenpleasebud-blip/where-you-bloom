@@ -7,6 +7,8 @@ import { FlowerEngine } from './botanical/FlowerEngine.ts';
 import { sampleFlowerTargets } from './botanical/FlowerFormationSampler.ts';
 import { CameraDirector } from './CameraDirector.ts';
 import { EnvironmentDirector } from './EnvironmentDirector.ts';
+import { sampleHeartFormation } from './formations/HeartFormationSampler.ts';
+import { sampleTextGlyphFormation } from './formations/TextGlyphSampler.ts';
 import { MemoryGalleryEngine } from './gallery/MemoryGalleryEngine.ts';
 import { InteractionManager } from './InteractionManager.ts';
 import {
@@ -14,6 +16,11 @@ import {
   computeTileColorSignatures,
 } from './mosaic/MosaicAssigner.ts';
 import { MosaicEngine } from './mosaic/MosaicEngine.ts';
+import {
+  getPerMemoryParticleBudget,
+  MemoryOrbitEngine,
+  ORBIT_SLOT_COUNT,
+} from './orbit/MemoryOrbitEngine.ts';
 import {
   ParticleEngine,
   type ParticleFormationBuffer,
@@ -78,6 +85,7 @@ export class RenderEngine {
   private mosaicEngine: MosaicEngine | null = null;
   private crystalEngine: CrystalMemoryEngine | null = null;
   private ribbonEngine: LivingRibbonEngine | null = null;
+  private memoryOrbitEngine: MemoryOrbitEngine | null = null;
   private interaction: InteractionManager | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -86,6 +94,11 @@ export class RenderEngine {
   private readonly formationCache = new Map<string, ParticleFormationBuffer>();
   private flowerBudBuffer: ParticleFormationBuffer | null = null;
   private flowerDetachedBuffer: ParticleFormationBuffer | null = null;
+  private typographyBuffer: ParticleFormationBuffer | null = null;
+  private heartBuffer: ParticleFormationBuffer | null = null;
+  private heartLuminousBuffer: ParticleFormationBuffer | null = null;
+  private activePhotoWorldWidth = 2.2;
+  private orbitFocusedSlot: number | null = null;
 
   private tuning: Gate2TuningParams = { ...DEFAULT_GATE2_TUNING };
   private flowerInspection: FlowerInspectionState = {
@@ -265,9 +278,14 @@ export class RenderEngine {
   public updateTuning(patch: Partial<Gate2TuningParams>): void {
     const prevTint = this.tuning.mosaicTintStrength;
     const prevBudget = this.tuning.mosaicTileBudget;
+    const prevRecipient = this.tuning.recipientName;
     this.tuning = { ...this.tuning, ...patch };
     if (typeof patch.recoveryDurationSec === 'number') {
       this.interaction?.setRecoveryDuration(patch.recoveryDurationSec);
+    }
+    if (this.tuning.recipientName !== prevRecipient) {
+      this.typographyBuffer = null;
+      this.particleEngine?.invalidateCacheKeys();
     }
     if (
       this.tuning.mosaicTintStrength !== prevTint ||
@@ -310,15 +328,23 @@ export class RenderEngine {
   }
 
   public clearFocusedPhoto(): void {
+    let changed = false;
     if (this.focusedPhoto) {
       this.focusedPhoto = null;
+      changed = true;
+    }
+    if (this.orbitFocusedSlot !== null) {
+      this.orbitFocusedSlot = null;
+      changed = true;
+    }
+    if (changed) {
       this.emitSnapshotNow();
     }
   }
 
   public focusPhotoByIndex(
     photoIndex: number,
-    source: 'gallery' | 'mosaic' = 'gallery',
+    source: 'gallery' | 'mosaic' | 'orbit' = 'gallery',
     tileRow?: number,
     tileCol?: number,
   ): void {
@@ -364,8 +390,9 @@ export class RenderEngine {
   public jumpToChapter(chapterId: string): void {
     this.isAutoPlaying = false;
     this.focusedPhoto = null;
+    this.orbitFocusedSlot = null;
     const targetProgress =
-      chapterId === 'ambient-opening'
+      chapterId === 'ambient-opening' || chapterId === 'typography-opening'
         ? 0
         : this.timeline.getChapterCenterProgress(chapterId);
     this.scrollToProgress(targetProgress, false);
@@ -448,6 +475,12 @@ export class RenderEngine {
       mosaicStats: this.mosaicEngine
         ? this.mosaicEngine.getStats()
         : { tileCount: 0, cols: 0, rows: 0 },
+      orbitParticleCount: this.memoryOrbitEngine?.getActiveParticleCount() ?? 0,
+      activeNoteText: ch.activeNoteText,
+      activeNoteScrollT: ch.activeNoteScrollT,
+      activePhotoWorldWidth: this.activePhotoWorldWidth,
+      interactionRoutingMode: ch.interactionMode,
+      finalMessageOpacity: ch.finalMessageOpacity,
       estimatedGpuMemoryMb,
       drawCalls: info?.render.calls ?? 0,
       triangles: info?.render.triangles ?? 0,
@@ -638,6 +671,11 @@ export class RenderEngine {
     this.ribbonEngine = new LivingRibbonEngine();
     this.scene.add(this.ribbonEngine.getObject());
 
+    this.memoryOrbitEngine = new MemoryOrbitEngine();
+    this.memoryOrbitEngine.setPerSlotBudget(getPerMemoryParticleBudget(presetConfig.id));
+    this.scene.add(this.memoryOrbitEngine.getObject());
+    this.rebuildOrbitCluster();
+
     this.rebuildMosaic();
   }
 
@@ -650,6 +688,7 @@ export class RenderEngine {
       if (this.mosaicEngine) this.scene.remove(this.mosaicEngine.getRoot());
       if (this.crystalEngine) this.scene.remove(this.crystalEngine.getRoot());
       if (this.ribbonEngine) this.scene.remove(this.ribbonEngine.getObject());
+      if (this.memoryOrbitEngine) this.scene.remove(this.memoryOrbitEngine.getObject());
       if (this.environment) this.scene.remove(this.environment.getRoot());
     }
 
@@ -674,6 +713,9 @@ export class RenderEngine {
     this.ribbonEngine?.dispose();
     this.ribbonEngine = null;
 
+    this.memoryOrbitEngine?.dispose();
+    this.memoryOrbitEngine = null;
+
     this.environment?.dispose();
     this.environment = null;
   }
@@ -688,8 +730,19 @@ export class RenderEngine {
     this.formationCache.clear();
     this.particleEngine?.invalidateCacheKeys();
     this.focusedPhoto = null;
+    this.orbitFocusedSlot = null;
+    this.rebuildOrbitCluster();
     this.rebuildMosaic();
     this.emitSnapshotNow();
+  }
+
+  private rebuildOrbitCluster(): void {
+    if (!this.memoryOrbitEngine || this.disposed) return;
+    const buffers: ParticleFormationBuffer[] = [];
+    for (let s = 0; s < ORBIT_SLOT_COUNT; s++) {
+      buffers.push(this.getOrCreateFormation(`photo:${s}`));
+    }
+    this.memoryOrbitEngine.setSlotFormations(buffers);
   }
 
   private ensureBotanicalFormations(): void {
@@ -717,6 +770,37 @@ export class RenderEngine {
    * using a bounded LRU-like map capped at MAX_FORMATION_CACHE_ENTRIES.
    */
   private getOrCreateFormation(key: string): ParticleFormationBuffer {
+    if (key.startsWith('typography:')) {
+      if (!this.typographyBuffer) {
+        this.typographyBuffer = sampleTextGlyphFormation({
+          headline: 'Happy Birthday',
+          recipientName: this.tuning.recipientName,
+          particleCount: PARTICLE_BUFFER_CAPACITY,
+          isNarrowViewport: this.viewportWidth < 768,
+        });
+      }
+      return this.typographyBuffer;
+    }
+    if (key === 'heart-3d') {
+      if (!this.heartBuffer) {
+        this.heartBuffer = sampleHeartFormation(PARTICLE_BUFFER_CAPACITY, {
+          key: 'heart-3d',
+          luminousGoldMix: 0.25,
+          seed: 9142027,
+        });
+      }
+      return this.heartBuffer;
+    }
+    if (key === 'heart-luminous') {
+      if (!this.heartLuminousBuffer) {
+        this.heartLuminousBuffer = sampleHeartFormation(PARTICLE_BUFFER_CAPACITY, {
+          key: 'heart-luminous',
+          luminousGoldMix: 0.80,
+          seed: 9142029,
+        });
+      }
+      return this.heartLuminousBuffer;
+    }
     if (key === 'rosebud') {
       this.ensureBotanicalFormations();
       if (this.flowerBudBuffer) return this.flowerBudBuffer;
@@ -800,13 +884,15 @@ export class RenderEngine {
     const config = this.quality.getPresetConfig();
     this.environment?.applyQualityConfig(config);
     this.particleEngine?.setActiveParticleCount(config.particleCount);
+    this.memoryOrbitEngine?.setPerSlotBudget(getPerMemoryParticleBudget(config.id));
     this.pendingMosaicRebuild = true;
     this.syncViewportSize();
   }
 
   /**
-   * Authoritative single-tap priority router:
-   * Focused dismiss -> Gallery memory pick -> Mosaic tile pick -> Particle/Botanical disturbance.
+   * Scene-aware tap router:
+   * Dismiss focus -> Dev inspection gallery/mosaic pick -> Orbit memory focus ->
+   * Projected localized Heart SDF tap (photo appreciation) or Living Botanical bend (flower chapters).
    */
   private handleConfirmedTap(ndcX: number, ndcY: number, sequence: number): void {
     if (sequence === this.lastAppliedTapSequence) return;
@@ -814,14 +900,17 @@ export class RenderEngine {
 
     const camera = this.cameraDirector.getCamera();
 
-    // Priority 1: dismiss active focused viewing if user taps cleanly on background/canvas
-    if (this.focusedPhoto) {
+    // Priority 1: dismiss active focused gallery/mosaic/orbit inspect
+    if (this.focusedPhoto || this.orbitFocusedSlot !== null) {
       this.focusedPhoto = null;
+      this.orbitFocusedSlot = null;
+      this.emitSnapshotNow();
       return;
     }
 
-    // Priority 2: pick visible 3D memory card inside Spatial Memory Gallery
     const ch = this.currentChoreography;
+
+    // Priority 2: isolated dev gallery inspection card pick
     if (
       (ch.galleryVisibility > 0.35 || this.inspectionMode === 'gallery') &&
       this.galleryEngine
@@ -833,7 +922,7 @@ export class RenderEngine {
       }
     }
 
-    // Priority 3: pick individual miniature tile inside assembled Mosaic
+    // Priority 3: isolated dev mosaic tile pick
     if (
       ((ch.mosaicVisibility > 0.35 && ch.mosaicAssemblyProgress >= 0.72 && ch.mosaicHeroFade < 0.5) ||
         (this.inspectionMode === 'mosaic' && this.inspectionProgress >= 0.72)) &&
@@ -851,7 +940,25 @@ export class RenderEngine {
       }
     }
 
-    // Priority 4: project localized world ripple for PhotoSurface scatter, particles, and living rose
+    // Priority 4: Gate 4R Orbit chapter -> tap orbiting particle photograph to highlight it cleanly
+    if (ch.interactionMode === 'orbit' && ch.orbitVisibility > 0.35 && this.memoryOrbitEngine) {
+      const slot = this.memoryOrbitEngine.pickOrbitSlotAtNdc(
+        ndcX,
+        ndcY,
+        camera,
+        this.elapsedSeconds,
+        this.timeline.isReducedMotion(),
+        this.viewportWidth / Math.max(1, this.viewportHeight),
+      );
+      if (slot !== null) {
+        this.orbitFocusedSlot = slot;
+        const seqPlan = this.assetManager.getSequencePlan();
+        this.focusPhotoByIndex(seqPlan.slotIndices[slot] ?? 0, 'orbit');
+        return;
+      }
+    }
+
+    // Priority 5: project localized world ripple for scoped Photo Heart SDF or Botanical response
     this.cameraDirector.projectNdcToPlaneZ0(ndcX, ndcY, this.tapWorldPos);
   }
 
@@ -947,7 +1054,9 @@ export class RenderEngine {
       this.photoSurface
     ) {
       const timelineState = this.timeline.update(dtSeconds);
-      const ch = evaluateUniverseChoreography(timelineState.visualProgress);
+      const ch = evaluateUniverseChoreography(timelineState.visualProgress, {
+        particleOnlyPhotos: this.tuning.particleOnlyPhotos,
+      });
       this.currentChoreography = ch;
 
       if (this.quality.recordFrameTime(rawDtMs, nowMs)) {
@@ -1010,6 +1119,7 @@ export class RenderEngine {
           : activeRec);
 
         const planeSize = computePortraitPlaneSize(displayRec.width, displayRec.height);
+        this.activePhotoWorldWidth = planeSize.planeWidth;
 
         this.cameraDirector.update({
           visualProgress: timelineState.visualProgress,
@@ -1022,6 +1132,8 @@ export class RenderEngine {
           vortexEnergy: ch.vortexEnergy,
           restingCalmness: ch.restingCalmness,
           flowerOpacity: ch.flowerOpacity,
+          flowerFormMorph: ch.flowerFormMorph,
+          orbitVisibility: ch.orbitVisibility,
           macroWeight: ch.macroWeight,
           separationProgress: ch.separationProgress,
           celestialShift: ch.particleCelestialMix,
@@ -1048,17 +1160,33 @@ export class RenderEngine {
           activePhotoPalette: activeRec.palette,
           nextPhotoPalette: nextRec.palette,
           photoBlendT: 0.15,
+          photoBeatIndex: ch.activePaletteBeat,
           photoEnvOverride: activeRec.envOverride,
           tuning: this.tuning,
         });
 
         const lighting = this.environment.getLightingSnapshot();
 
+        // Preload upcoming formation before transition boundaries while resting calmly
+        if (ch.activePhotoBeat !== null && ch.activePhotoBeat < 6) {
+          this.getOrCreateFormation(`photo:${ch.activePhotoBeat + 1}`);
+        } else if (ch.activePhotoBeat === 6) {
+          this.ensureBotanicalFormations();
+        }
+
         // Update dynamic dual-buffer ParticleEngine without allocating per-frame arrays
         const srcBuf = this.getOrCreateFormation(ch.srcFormationKey);
         const dstBuf = this.getOrCreateFormation(ch.dstFormationKey);
         this.particleEngine.ensureFormationPair(srcBuf, dstBuf);
         this.particleEngine.getObject().visible = true;
+        const heartHalfExtent =
+          planeSize.planeWidth * 0.145 * Math.max(0.4, this.tuning.disturbanceRadius / 0.78);
+        const particleTapEnv =
+          ch.interactionMode === 'photo-heart' || ch.interactionMode === 'typography'
+            ? disturbanceEnvelope
+            : ch.interactionMode === 'transit'
+              ? disturbanceEnvelope * 0.15
+              : 0;
         this.particleEngine.update({
           localT: ch.particleLocalT,
           mode: ch.particleMode,
@@ -1066,16 +1194,22 @@ export class RenderEngine {
           pixelRatio: dpr,
           aspect,
           reducedMotion: timelineState.reducedMotion,
-          sharpOpacity: this.focusedPhoto ? 1.0 : ch.sharpPhotoOpacity,
-          particleVisibility: this.focusedPhoto ? 0.18 : ch.particleVisibility,
+          sharpOpacity: this.focusedPhoto && !this.tuning.particleOnlyPhotos ? 1.0 : ch.sharpPhotoOpacity,
+          particleVisibility:
+            ch.interactionMode === 'orbit' && this.orbitFocusedSlot !== null
+              ? 0.0
+              : ch.particleVisibility,
           ambientMix: ch.particleAmbientMix,
           celestialMix: ch.particleCelestialMix,
+          restingLock: ch.particleRestingLock,
+          heartHalfExtent,
+          heartActive: ch.interactionMode === 'photo-heart',
           tapWorldPos: this.tapWorldPos,
-          disturbanceEnvelope,
+          disturbanceEnvelope: particleTapEnv,
           tuning: this.tuning,
         });
 
-        // Living procedural rose
+        // Living Botanical Evolution: Rose -> Petal Vortex -> Sacred Blush Lotus -> Celestial Flower
         if (this.flowerEngine) {
           this.flowerEngine.update({
             config: {
@@ -1085,14 +1219,26 @@ export class RenderEngine {
             },
             elapsedSeconds: this.elapsedSeconds,
             reducedMotion: timelineState.reducedMotion,
-            opacity: this.focusedPhoto ? 0 : ch.flowerOpacity,
+            opacity: this.orbitFocusedSlot !== null ? 0.18 : ch.flowerOpacity,
             scale: ch.flowerScale,
             celestialShift: ch.particleCelestialMix,
-            tapStrength: disturbanceEnvelope,
+            formMorph: ch.flowerFormMorph,
+            tapStrength: ch.interactionMode === 'botanical' ? disturbanceEnvelope : 0,
             tapWorldPos: this.tapWorldPos,
             lighting,
           });
         }
+
+        // Gate 4R Final 7 Orbiting Particle Memories (1 pooled GPU Points draw call)
+        this.memoryOrbitEngine?.update({
+          opacity: ch.orbitVisibility,
+          emergence: ch.orbitEmergence,
+          elapsedSeconds: this.elapsedSeconds,
+          pixelRatio: dpr,
+          aspect,
+          reducedMotion: timelineState.reducedMotion,
+          focusedSlot: this.orbitFocusedSlot,
+        });
 
         // Gate 4C Silk Ribbons & Crystal enclosure
         this.ribbonEngine?.update({
@@ -1279,6 +1425,15 @@ export class RenderEngine {
       widthScale: this.tuning.ribbonWidth,
       elapsedSeconds: this.elapsedSeconds,
       reducedMotion,
+    });
+    this.memoryOrbitEngine?.update({
+      opacity: 0,
+      emergence: 0,
+      elapsedSeconds: this.elapsedSeconds,
+      pixelRatio: dpr,
+      aspect,
+      reducedMotion,
+      focusedSlot: null,
     });
 
     if (this.inspectionMode === 'flower') {

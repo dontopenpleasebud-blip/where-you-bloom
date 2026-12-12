@@ -17,6 +17,7 @@ const PETAL_VERTEX_SHADER = /* glsl */ `
   uniform float uTapStrength;
   uniform vec3 uTapWorldPos;
   uniform float uCelestialShift;
+  uniform float uFormMorph; // 0 = Rose, 1 = Luminous Lotus, 2 = Celestial Star Flower
 
   varying vec2 vUv;
   varying vec3 vNormalWorld;
@@ -45,43 +46,51 @@ const PETAL_VERTEX_SHADER = /* glsl */ `
     float openEnd = min(1.0, openStart + 0.68);
     float localOpen = smoothStepVal(openStart, openEnd, uBloomProgress);
 
-    // Classic broad rounded rose petal silhouette (obovate fan with smooth circular upper arch)
+    float lotusM = smoothStepVal(0.0, 1.0, min(1.0, uFormMorph));
+    float celM = smoothStepVal(1.0, 2.0, uFormMorph);
+
+    // Morph petal silhouette smoothly from broad obovate rose -> cupped sacred lotus -> elongated star flower
     float vClamped = clamp(v, 0.0, 1.0);
-    float widthProfile = 0.08 + 0.92 * pow(smoothStepVal(0.0, 0.78, vClamped), 0.78);
+    float roseWidth = 0.08 + 0.92 * pow(smoothStepVal(0.0, 0.78, vClamped), 0.78);
+    float lotusTaper = sin(vClamped * 3.14159265 * 0.92) * 1.08;
+    float celNeedle = mix(lotusTaper, pow(sin(vClamped * 3.14159265), 0.72) * 0.68, celM);
+    float widthProfile = mix(roseWidth, celNeedle, lotusM);
 
     float domeTop = sqrt(max(0.0, 1.0 - 0.84 * u * u));
     float asym = 1.0 + u * (seed - 0.5) * 0.08;
 
-    float baseW = 0.44 * widthScale * uPetalWidth * asym;
-    float baseL = 0.92 * lengthScale;
+    float baseW = 0.44 * widthScale * uPetalWidth * asym * mix(1.0, 0.88, celM * 0.65);
+    float baseL = 0.92 * lengthScale * mix(1.0, 1.12, lotusM * (1.0 - celM)) * mix(1.0, 1.32, celM);
 
     float arcSpread = baseW * widthProfile * (0.72 + 0.28 * localOpen);
     float wrapRadius = max(
       0.09,
-      radialOffset * 1.12 + 0.052 + sin(vClamped * 3.14159265 * 0.85) * 0.065 + localOpen * 0.22
+      radialOffset * 1.12 + 0.052 + sin(vClamped * 3.14159265 * 0.85) * 0.065 + localOpen * 0.22 + celM * 0.14
     );
     float wrapAngle = clamp((u * arcSpread) / wrapRadius, -1.38, 1.38);
     float xLocal = sin(wrapAngle) * wrapRadius;
     float wrapDepthZ = -(1.0 - cos(wrapAngle)) * wrapRadius;
 
-    float yRaw = vClamped * (0.58 + 0.42 * domeTop) * baseL;
+    float yRaw = vClamped * mix(0.58 + 0.42 * domeTop, 0.35 + 0.65 * sin(vClamped * 1.570796), lotusM) * baseL;
 
     float bellyCurve = sin(vClamped * 3.14159265 * 0.82) * (0.045 + 0.032 * (1.0 - localOpen)) * uCurvature;
-    float budTipClasp = -pow(vClamped, 1.8) * 0.085 * (1.0 - localOpen);
+    float budTipClasp = -pow(vClamped, 1.8) * 0.085 * (1.0 - localOpen) * (1.0 - lotusM);
     float cupProfile = sin(vClamped * 3.14159265 * 0.88);
-    float cupZ = -(1.0 - u * u) * (0.045 + 0.030 * (1.0 - localOpen)) * uCupping * cupProfile;
+    float cupZ = -(1.0 - u * u) * (0.045 + 0.030 * (1.0 - localOpen) + lotusM * 0.055) * uCupping * cupProfile;
 
     float lipZone = pow(smoothStepVal(0.56, 1.0, vClamped), 2.15);
-    float tipReflex = lipZone * (0.45 + 0.55 * (1.0 - u * u)) * 0.058 * uEdgeCurl * (0.06 + 0.94 * localOpen);
+    float tipReflex = lipZone * (0.45 + 0.55 * (1.0 - u * u)) * 0.058 * uEdgeCurl * (0.06 + 0.94 * localOpen) * (1.0 - lotusM * 0.55);
+    tipReflex -= celM * lipZone * 0.065; // celestial tips arch subtly upward like starlight rays
     float marginCurl = lipZone * smoothStepVal(0.42, 1.0, abs(u)) * 0.038 * uEdgeCurl * localOpen;
 
     float zLocal = wrapDepthZ + bellyCurve + budTipClasp + cupZ + tipReflex + marginCurl;
 
     float windPhase = uTime * 1.10 * uMotionScale + goldenAngle;
     float windBend = sin(windPhase) * 0.032 * uWindStrength * uMotionScale * (0.35 + 0.65 * layer) * v;
-    float tapWave = uTapStrength * 0.08 * uMotionScale * sin(uTime * 7.2 - layer * 4.2) * v;
+    float tapWave = uTapStrength * 0.085 * uMotionScale * sin(uTime * 7.2 - layer * 4.2) * v;
 
-    float tiltAngle = baseTilt + localOpen * maxOpenAngle * (0.68 + 0.32 * v) + windBend + tapWave;
+    float lotusTilt = mix(baseTilt, 0.22 + (1.0 - layer) * 0.28, lotusM * 0.85) + celM * (0.28 + (1.0 - layer) * 0.22);
+    float tiltAngle = lotusTilt + localOpen * maxOpenAngle * mix(0.68 + 0.32 * v, 0.72, lotusM) + windBend + tapWave;
     float cosT = cos(tiltAngle);
     float sinT = sin(tiltAngle);
 
@@ -89,7 +98,7 @@ const PETAL_VERTEX_SHADER = /* glsl */ `
     float zTilted = yRaw * sinT + zLocal * cosT + radialOffset;
 
     float twist = u * 0.05 * (seed - 0.5) * v;
-    float angle = goldenAngle + twist;
+    float angle = goldenAngle + twist + celM * uTime * 0.14 * uMotionScale * mix(0.2, 1.0, 1.0 - layer);
     float cosA = cos(angle);
     float sinA = sin(angle);
 
@@ -170,6 +179,7 @@ const PETAL_FRAGMENT_SHADER = /* glsl */ `
   uniform float uKeyIntensity;
   uniform float uOpacity;
   uniform float uCelestialShift;
+  uniform float uFormMorph;
   uniform float uTapStrength;
 
   varying vec2 vUv;
@@ -204,7 +214,8 @@ const PETAL_FRAGMENT_SHADER = /* glsl */ `
     float whorlDepth = mix(0.62, 1.04, vLayer * 0.72 + v * 0.28);
     petalTint *= whorlDepth * (0.96 + 0.05 * veinDetail);
 
-    petalTint = mix(petalTint, uCelestialColor * (0.55 + 0.55 * v), uCelestialShift);
+    petalTint = mix(petalTint, mix(vec3(0.92, 0.56, 0.68), vec3(0.99, 0.90, 0.82), smoothstep(0.25, 0.95, v)), clamp(uFormMorph, 0.0, 1.0) * (1.0 - smoothstep(1.0, 1.85, uFormMorph)) * 0.85);
+    petalTint = mix(petalTint, uCelestialColor * (0.55 + 0.55 * v), max(uCelestialShift, smoothstep(1.0, 1.85, uFormMorph)));
 
     float wrapDiff = max(0.0, (dot(N, L) + 0.42) / 1.42);
     float innerAO = mix(0.28, 1.0, smoothstep(0.08, 0.85, v) * (0.36 + 0.64 * vLayer));
@@ -227,7 +238,7 @@ const PETAL_FRAGMENT_SHADER = /* glsl */ `
 
     litColor += uRimLightColor * (uTapStrength * 0.12 * smoothstep(0.45, 1.0, v));
 
-    float detachFade = 1.0 - smoothstep(0.68, 1.0, vDetach);
+    float detachFade = 1.0 - smoothstep(0.78, 1.0, vDetach) * 0.65;
     float alpha = clamp(uOpacity * detachFade, 0.0, 1.0);
 
     gl_FragColor = vec4(litColor, alpha);
@@ -269,6 +280,7 @@ export function createPetalMaterial(): PetalMaterialHandle {
       uKeyIntensity: { value: 1.1 },
       uOpacity: { value: 1.0 },
       uCelestialShift: { value: 0.0 },
+      uFormMorph: { value: 0.0 },
     },
     vertexShader: PETAL_VERTEX_SHADER,
     fragmentShader: PETAL_FRAGMENT_SHADER,

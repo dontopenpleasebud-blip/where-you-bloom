@@ -50,6 +50,14 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
   },
 };
 
+export type SceneInteractionMode =
+  | 'typography'
+  | 'photo-heart'
+  | 'transit'
+  | 'botanical'
+  | 'orbit'
+  | 'final-note';
+
 export interface ChapterDefinition {
   id: string;
   index: number;
@@ -60,163 +68,367 @@ export interface ChapterDefinition {
   end: number;
   restingProgress?: number;
   isTemporaryCalibration: boolean;
+  // Data-driven Gate 4R metadata
+  formationKind?:
+    | 'typography'
+    | 'whirlpool'
+    | 'photo'
+    | 'heart'
+    | 'stardust'
+    | 'celestial-spiral'
+    | 'botanical-stream'
+    | 'golden-wave'
+    | 'rose'
+    | 'petal-vortex'
+    | 'lotus'
+    | 'celestial-flower'
+    | 'photo-orbit'
+    | 'final-note';
+  photoBeat?: number;
+  interactionMode?: SceneInteractionMode;
+  noteText?: string;
 }
 
+export const DEFAULT_PLACEHOLDER_NOTES: readonly string[] = [
+  'A quiet beginning — sunlight caught cleanly on the edge of the day.',
+  'In every ordinary afternoon, there is a warmth that stays with us.',
+  'Still moonlight keeps the silences we never have to explain.',
+  'Beneath wide sapphire skies, small laughter echoes the farthest.',
+  'Some memories carry their own deep color, steady through every season.',
+  'Like petals opening toward morning, joy grows naturally where you stand.',
+  'Holding every warm ray together before the garden wakes.',
+];
+
+export const DEFAULT_FINAL_BIRTHDAY_MESSAGE =
+  'Happy Birthday.\nMay your life always be filled with beautiful moments, gentle happiness, and countless reasons to smile.\nKeep blooming, always.';
+
 /**
- * Gate 3 Living Botanical Universe timeline chapters spanning:
- * Photo A -> disintegration -> 3D botanical flow -> closed rosebud ->
- * opening rose -> full bloom -> macro petal -> detached petals & vortex ->
- * celestial particles -> Photo B reconstruction -> sharp Photo B.
+ * Gate 4R Master Cinematic Birthday Journey (data-driven 23 connected beats):
+ * Happy Birthday particle typography -> whirlpool -> Image01..Image07 particle-only photos
+ * (with upward-scrolling notes & 3D hearts/waves) -> Rosebud -> Bloom -> Macro ->
+ * Detached Petals -> Luminous Blush Lotus -> Celestial Star Flower -> 7 Orbiting Particle Memories ->
+ * Final Happy Birthday Note & Replay.
  */
-export const GATE4_CHAPTERS: readonly ChapterDefinition[] = [
+export const GATE4R_CHAPTERS: readonly ChapterDefinition[] = [
   {
-    id: 'ambient-opening',
+    id: 'typography-opening',
     index: 0,
     label: 'Prologue',
-    title: 'Before the First Bloom',
-    subtitle: 'Scroll gently through memory, light, and a living rose.',
+    title: 'Happy Birthday',
+    subtitle: 'Scroll gently through particles of light, memory, and bloom.',
     start: 0.0,
-    end: 0.035,
-    restingProgress: 0.0,
+    end: 0.032,
+    restingProgress: 0.008,
     isTemporaryCalibration: false,
+    formationKind: 'typography',
+    interactionMode: 'typography',
+  },
+  {
+    id: 'typography-whirlpool',
+    index: 1,
+    label: 'I · Whirl',
+    title: 'Stardust in Motion',
+    subtitle: 'Every letter dissolves into a golden spiral current.',
+    start: 0.032,
+    end: 0.056,
+    restingProgress: 0.044,
+    isTemporaryCalibration: false,
+    formationKind: 'whirlpool',
+    interactionMode: 'transit',
   },
   {
     id: 'photo-01-rest',
-    index: 1,
-    label: 'I · Memory',
-    title: 'First Remembered Light',
-    subtitle: 'Pause here, or touch gently to wake the golden dust.',
-    start: 0.035,
-    end: 0.115,
-    restingProgress: 0.085,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'photo-01-to-rose',
     index: 2,
-    label: 'II · Seed',
-    title: 'Curved Into Blossom',
-    subtitle: 'Every spark folds inward along concentric whorls.',
-    start: 0.115,
-    end: 0.195,
-    restingProgress: 0.175,
+    label: 'II · First Light',
+    title: 'Emerald Morning',
+    subtitle: 'Rendered purely in light particles. Tap gently to wake a small heart.',
+    start: 0.056,
+    end: 0.12,
+    restingProgress: 0.088,
     isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 0,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[0],
   },
   {
-    id: 'opening-rose',
+    id: 'heart-3d-first',
     index: 3,
-    label: 'III · Unfolding',
-    title: 'Petals Part for Light',
-    subtitle: 'Warmth opens each velvet layer from the core outward.',
-    start: 0.195,
-    end: 0.285,
-    restingProgress: 0.245,
+    label: 'III · Heartbeat',
+    title: 'Held in Warmth',
+    subtitle: 'Memories gather softly into a three-dimensional heart.',
+    start: 0.12,
+    end: 0.162,
+    restingProgress: 0.141,
     isTemporaryCalibration: false,
+    formationKind: 'heart',
+    interactionMode: 'transit',
   },
   {
-    id: 'photo-02-petals-rest',
+    id: 'photo-02-rest',
     index: 4,
-    label: 'IV · Petals',
-    title: 'Carried by the Breeze',
-    subtitle: 'Detached petals sweep forward into another cherished frame.',
-    start: 0.285,
-    end: 0.365,
+    label: 'IV · Woodland',
+    title: 'Muted Ruby & Green',
+    subtitle: 'Wait for the story note to rise before drifting onward.',
+    start: 0.162,
+    end: 0.226,
+    restingProgress: 0.194,
+    isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 1,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[1],
+  },
+  {
+    id: 'stardust-flow',
+    index: 5,
+    label: 'V · Drift',
+    title: 'Flowing Stardust',
+    subtitle: 'Color scatters softly along spatial winds.',
+    start: 0.226,
+    end: 0.256,
+    restingProgress: 0.241,
+    isTemporaryCalibration: false,
+    formationKind: 'stardust',
+    interactionMode: 'transit',
+  },
+  {
+    id: 'photo-03-rest',
+    index: 6,
+    label: 'VI · Silver Stillness',
+    title: 'Delicate Moonlight',
+    subtitle: 'Silver charcoal tones held cleanly without obscuring faces.',
+    start: 0.256,
+    end: 0.32,
+    restingProgress: 0.288,
+    isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 2,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[2],
+  },
+  {
+    id: 'celestial-spiral',
+    index: 7,
+    label: 'VII · Spiral',
+    title: 'Celestial Current',
+    subtitle: 'Silver grains coil through twilight depth toward wide skies.',
+    start: 0.32,
+    end: 0.35,
     restingProgress: 0.335,
     isTemporaryCalibration: false,
+    formationKind: 'celestial-spiral',
+    interactionMode: 'transit',
   },
   {
-    id: 'ribbon-photo-03',
-    index: 5,
-    label: 'V · Silk Reveal',
-    title: 'Woven in Living Silk',
-    subtitle: 'Flowing ribbons part to unveil a third bright memory.',
-    start: 0.365,
-    end: 0.46,
-    restingProgress: 0.432,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'spatial-memory-gallery',
-    index: 6,
-    label: 'VI · Constellation',
-    title: 'Gallery of Quiet Moments',
-    subtitle: 'Tap any suspended memory to bring it near.',
-    start: 0.46,
-    end: 0.565,
-    restingProgress: 0.525,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'crystal-photo-04',
-    index: 7,
-    label: 'VII · Crystal',
-    title: 'Held Inside Translucent Light',
-    subtitle: 'Faceted glass opens softly to preserve an unaltered face.',
-    start: 0.565,
-    end: 0.66,
-    restingProgress: 0.635,
-    isTemporaryCalibration: false,
-  },
-  {
-    id: 'photo-05-petals',
+    id: 'photo-04-rest',
     index: 8,
-    label: 'VIII · Drift',
-    title: 'Warm Blush Currents',
-    subtitle: 'Rose light gathers along soft tides of memory.',
-    start: 0.66,
-    end: 0.745,
-    restingProgress: 0.72,
+    label: 'VIII · Horizon',
+    title: 'Sapphire & Warm Amber',
+    subtitle: 'A quiet pause to let the fourth memory settle.',
+    start: 0.35,
+    end: 0.414,
+    restingProgress: 0.382,
     isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 3,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[3],
   },
   {
-    id: 'photo-06-celestial',
+    id: 'heart-luminous',
     index: 9,
-    label: 'IX · Celestial',
-    title: 'Sapphire Starlight',
-    subtitle: 'Blue twilight distills out of distant constellations.',
-    start: 0.745,
-    end: 0.825,
-    restingProgress: 0.805,
+    label: 'IX · Radiance',
+    title: 'Luminous Heart',
+    subtitle: 'Warm gold edges breathe through sculpted space.',
+    start: 0.414,
+    end: 0.456,
+    restingProgress: 0.435,
     isTemporaryCalibration: false,
+    formationKind: 'heart',
+    interactionMode: 'transit',
   },
   {
-    id: 'mosaic-flight',
+    id: 'photo-05-rest',
     index: 10,
-    label: 'X · Gathering',
-    title: 'A Thousand Little Frames',
-    subtitle: 'Every photograph rises into a shared living stream.',
-    start: 0.825,
-    end: 0.875,
-    restingProgress: 0.85,
+    label: 'X · Velvet',
+    title: 'Burgundy & Emerald',
+    subtitle: 'Tap calmly on any portrait to open a gentle heart reveal.',
+    start: 0.456,
+    end: 0.52,
+    restingProgress: 0.488,
     isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 4,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[4],
   },
   {
-    id: 'mosaic-assembly',
+    id: 'botanical-flow',
     index: 11,
-    label: 'XI · Mosaic',
-    title: 'Made From Every Moment',
-    subtitle: 'Tap any miniature tile to inspect its story, or scroll to step back.',
-    start: 0.875,
-    end: 0.945,
-    restingProgress: 0.922,
+    label: 'XI · Meadow Wind',
+    title: 'Flowing Botanical Light',
+    subtitle: 'Warm green particles swirl toward the sunlit garden.',
+    start: 0.52,
+    end: 0.55,
+    restingProgress: 0.535,
     isTemporaryCalibration: false,
+    formationKind: 'botanical-stream',
+    interactionMode: 'transit',
   },
   {
-    id: 'hero-photo-07-rest',
+    id: 'photo-06-rest',
     index: 12,
-    label: 'XII · Hero',
-    title: 'Where You Bloom',
-    subtitle: 'Scroll freely back or explore any memory along the way.',
-    start: 0.945,
-    end: 1.0,
-    restingProgress: 0.98,
+    label: 'XII · Blossom Air',
+    title: 'Green & Pink Blossoms',
+    subtitle: 'Every point of colored light breathes quietly in focus.',
+    start: 0.55,
+    end: 0.614,
+    restingProgress: 0.582,
     isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 5,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[5],
+  },
+  {
+    id: 'golden-wave',
+    index: 13,
+    label: 'XIII · Horizon Wave',
+    title: 'Golden Particle Wave',
+    subtitle: 'Warm amber ripples carry us to the final photograph.',
+    start: 0.614,
+    end: 0.644,
+    restingProgress: 0.629,
+    isTemporaryCalibration: false,
+    formationKind: 'golden-wave',
+    interactionMode: 'transit',
+  },
+  {
+    id: 'photo-07-rest',
+    index: 14,
+    label: 'XIV · Warm Sunlight',
+    title: 'Amber Glow',
+    subtitle: 'Once this closing note passes, every spark wakes the living rose.',
+    start: 0.644,
+    end: 0.708,
+    restingProgress: 0.676,
+    isTemporaryCalibration: false,
+    formationKind: 'photo',
+    photoBeat: 6,
+    interactionMode: 'photo-heart',
+    noteText: DEFAULT_PLACEHOLDER_NOTES[6],
+  },
+  {
+    id: 'rosebud-arrival',
+    index: 15,
+    label: 'XV · Seed',
+    title: 'Into a Living Rosebud',
+    subtitle: 'Particles fold along golden-angle whorls onto real petals.',
+    start: 0.708,
+    end: 0.742,
+    restingProgress: 0.728,
+    isTemporaryCalibration: false,
+    formationKind: 'rose',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'rose-bloom',
+    index: 16,
+    label: 'XVI · Crimson Bloom',
+    title: 'Where the Rose Opens',
+    subtitle: 'Touch the flower gently to feel velvet petals shiver.',
+    start: 0.742,
+    end: 0.79,
+    restingProgress: 0.768,
+    isTemporaryCalibration: false,
+    formationKind: 'rose',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'rose-macro',
+    index: 17,
+    label: 'XVII · Macro Core',
+    title: 'Petals in Warm Backlight',
+    subtitle: 'Subsurface rose warmth across curved living geometry.',
+    start: 0.79,
+    end: 0.818,
+    restingProgress: 0.804,
+    isTemporaryCalibration: false,
+    formationKind: 'rose',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'petal-vortex',
+    index: 18,
+    label: 'XVIII · Vortex',
+    title: 'Detached Petals Adrift',
+    subtitle: 'Individual petals rise on violet winds through three-dimensional space.',
+    start: 0.818,
+    end: 0.858,
+    restingProgress: 0.838,
+    isTemporaryCalibration: false,
+    formationKind: 'petal-vortex',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'secondary-botanical',
+    index: 19,
+    label: 'XIX · Second Bloom',
+    title: 'Luminous Blush Lotus',
+    subtitle: 'Drifting petals gather anew into cupped pearlescent light.',
+    start: 0.858,
+    end: 0.902,
+    restingProgress: 0.88,
+    isTemporaryCalibration: false,
+    formationKind: 'lotus',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'celestial-flower',
+    index: 20,
+    label: 'XX · Celestial World',
+    title: 'Sapphire Star Flower',
+    subtitle: 'Night falls in silver and deep blue as the core awakens.',
+    start: 0.902,
+    end: 0.946,
+    restingProgress: 0.924,
+    isTemporaryCalibration: false,
+    formationKind: 'celestial-flower',
+    interactionMode: 'botanical',
+  },
+  {
+    id: 'photographic-orbit',
+    index: 21,
+    label: 'XXI · Constellation',
+    title: 'Seven Orbiting Memories',
+    subtitle: 'Every photograph circles the celestial blossom in particles.',
+    start: 0.946,
+    end: 0.978,
+    restingProgress: 0.962,
+    isTemporaryCalibration: false,
+    formationKind: 'photo-orbit',
+    interactionMode: 'orbit',
+  },
+  {
+    id: 'final-birthday-note',
+    index: 22,
+    label: 'XXII · Always',
+    title: 'Keep Blooming, Always',
+    subtitle: 'A living universe glowing softly in stillness.',
+    start: 0.978,
+    end: 1.0,
+    restingProgress: 0.992,
+    isTemporaryCalibration: false,
+    formationKind: 'final-note',
+    interactionMode: 'final-note',
   },
 ];
 
-/** Preserved compatibility aliases for earlier tests and modules. */
-export const GATE3_CHAPTERS: readonly ChapterDefinition[] = GATE4_CHAPTERS;
-export const GATE2_CHAPTERS: readonly ChapterDefinition[] = GATE4_CHAPTERS;
+/** Preserved compatibility aliases for earlier modules and tests. */
+export const GATE4_CHAPTERS: readonly ChapterDefinition[] = GATE4R_CHAPTERS;
+export const GATE3_CHAPTERS: readonly ChapterDefinition[] = GATE4R_CHAPTERS;
+export const GATE2_CHAPTERS: readonly ChapterDefinition[] = GATE4R_CHAPTERS;
 
 export type InspectionMode =
   | 'none'
@@ -229,7 +441,7 @@ export type InspectionMode =
 export interface FocusedPhotoState {
   active: boolean;
   photoIndex: number;
-  source: 'gallery' | 'mosaic';
+  source: 'gallery' | 'mosaic' | 'orbit';
   tileRow?: number;
   tileCol?: number;
   label: string;
@@ -343,7 +555,7 @@ export interface Gate2TuningParams {
   customDominantHex: string;
   customAccentHex: string;
   showCalibrationCore: boolean;
-  // Gate 4 tuning controls
+  // Gate 4 tuning controls & Gate 4R configurable copy
   gallerySpacing: number;
   mosaicTileBudget: number;
   mosaicTintStrength: number;
@@ -351,6 +563,9 @@ export interface Gate2TuningParams {
   crystalSeparation: number;
   ribbonWaveAmp: number;
   ribbonWidth: number;
+  recipientName: string;
+  finalBirthdayMessage: string;
+  particleOnlyPhotos: boolean;
 }
 
 export const DEFAULT_GATE2_TUNING: Gate2TuningParams = {
@@ -372,6 +587,9 @@ export const DEFAULT_GATE2_TUNING: Gate2TuningParams = {
   crystalSeparation: 1.0,
   ribbonWaveAmp: 1.0,
   ribbonWidth: 1.0,
+  recipientName: '',
+  finalBirthdayMessage: DEFAULT_FINAL_BIRTHDAY_MESSAGE,
+  particleOnlyPhotos: true,
 };
 
 export interface TimelineState {
@@ -484,6 +702,12 @@ export interface EngineDiagnosticsSnapshot {
   focusedPhoto: FocusedPhotoState | null;
   flowerStats: { petalCount: number; vertexCount: number };
   mosaicStats: { tileCount: number; cols: number; rows: number };
+  orbitParticleCount: number;
+  activeNoteText: string | null;
+  activeNoteScrollT: number;
+  activePhotoWorldWidth: number;
+  interactionRoutingMode: SceneInteractionMode;
+  finalMessageOpacity: number;
   estimatedGpuMemoryMb: number;
   drawCalls: number;
   triangles: number;

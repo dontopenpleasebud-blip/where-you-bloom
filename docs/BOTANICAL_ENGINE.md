@@ -19,6 +19,13 @@ Implemented under `src/engine/botanical/`:
 - `BotanicalChoreography.ts`:
   - Pure stateless evaluator (`evaluateBotanicalChoreography(progress)`) driving the `0..1` Gate 3B master sequence reversibly with synchronized weights: `sharpPhotoOpacity`, `flowerOpacity`, `flowerScale`, `bloomProgress`, `separationProgress`, `celestialShift`, `macroWeight`, `vortexEnergy`, `restingCalmness`, `particleVisibility`, and normalized `5`-world `envWeights`.
 
-## 2. Tradeoffs & deferred scope
-- Petal-to-celestial particle emission samples the deterministic detached-petal configuration (`sep=0.62, bloom=0.96`) in static VRAM attributes (`aTargetCelestial`) rather than recomputing per-frame GPU petal world matrices into particles. At `16k–64k` particles this keeps WebGL 2 throughput at ~60 FPS (`16.7 ms` median) with zero CPU-to-GPU buffer uploads, while achieving a smooth visual handoff between `p = 0.77` and `p = 0.855`.
-- Additional botanical species (lotus, enchanted garden flora, memory tree) remain deferred to Gate 4 / Gate 5.
+## 2. Gate 4R Botanical Evolution & Continuous GPU Morphing (`uFormMorph`)
+In Gate 4R (`p = 0.708 .. 1.000`, strictly after Image07 + Note 7 finish), `PetalMaterial.ts` and `FlowerEngine.ts` evolve the same 38 persistent petals continuously across three floral architectures without swapping models:
+- **`uFormMorph = 0.0` (Living Rosebud -> Crimson Bloom -> Detached Vortex, `0.708..0.858`):** Golden-angle crimson/blush rose with calyx, sepals, stem leaves, and depth-write-safe detached swirling petals (`depthWrite = false`, `renderOrder = 3` when separating).
+- **`uFormMorph -> 1.0` (Secondary Luminous Blush Lotus, `0.858..0.902`):** Detached petals reassemble radially into cupped lotus tiers with elevated calyx tilt and pearlescent blush-ivory & champagne rim translucency.
+- **`uFormMorph -> 2.0` (Celestial Nighttime Orbital Star Flower, `0.902..1.000`):** Petals lengthen into slender tapered star-tips arranged in a hovering orbital crown around a glowing sapphire-silver stamen core while stem foliage gracefully fades clear.
+- Analytical GPU finite-difference surface normals (`du`, `dv` cross product) keep wrap diffuse, SSS, and Fresnel rim shading physically coherent across every intermediate morph stage.
+
+## 3. Tradeoffs
+- Petal-to-celestial transition keeps particle emission aligned via cached closed-bud/detached-petal snapshots paired with `FlowerEngine` GPU deformation (`60 FPS` target with `<16 draw calls` on Radeon 610M).
+- Additional garden species, birthday cake, and finale tree remain deferred to Gate 5.

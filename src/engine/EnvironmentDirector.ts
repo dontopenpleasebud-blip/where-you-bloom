@@ -179,9 +179,34 @@ export interface EnvironmentUpdateInput {
   activePhotoPalette: PhotoPalette;
   nextPhotoPalette?: PhotoPalette;
   photoBlendT?: number;
+  photoBeatIndex?: number;
   photoEnvOverride?: PaletteOverrideMode | null;
   tuning: Gate2TuningParams;
 }
+
+interface PhotoArtisticTheme {
+  zenith: string;
+  horizon: string;
+  glow: string;
+  accent: string;
+}
+
+const PHOTO_ARTISTIC_THEMES: readonly PhotoArtisticTheme[] = [
+  // Image01: Emerald greens, soft blue accents, champagne lighting
+  { zenith: '#041413', horizon: '#0f363c', glow: '#d8bc8b', accent: '#9cd2d9' },
+  // Image02: Botanical greens, muted ruby tones, soft woodland depth
+  { zenith: '#071610', horizon: '#241421', glow: '#b65a73', accent: '#9ec4a3' },
+  // Image03: Monochrome silver, charcoal and delicate moonlight
+  { zenith: '#0b0e14', horizon: '#202631', glow: '#b9c6da', accent: '#dfe6f2' },
+  // Image04: Sapphire blue, warm amber, spacious celestial composition
+  { zenith: '#050e24', horizon: '#12264b', glow: '#de9f57', accent: '#8cb4f5' },
+  // Image05: Burgundy and emerald, rich floral atmosphere
+  { zenith: '#160510', horizon: '#143028', glow: '#c85c7b', accent: '#e0bd90' },
+  // Image06: Botanical greens, pink blossoms, luminous garden-inspired depth
+  { zenith: '#081b14', horizon: '#2d192b', glow: '#ea92b4', accent: '#a8d3b5' },
+  // Image07: Golden amber, warm orange floral accents and soft sunlight
+  { zenith: '#190f05', horizon: '#40210b', glow: '#eeac55', accent: '#f6cfa0' },
+];
 
 export interface EnvironmentLightingSnapshot {
   keyDir: THREE.Vector3;
@@ -238,9 +263,14 @@ export class EnvironmentDirector {
   private readonly crystalHor = new THREE.Color('#1e2f4f');
   private readonly crystalGlow = new THREE.Color('#97c1f2');
 
-  private readonly silkZen = new THREE.Color('#190717');
-  private readonly silkHor = new THREE.Color('#3b1630');
-  private readonly silkGlow = new THREE.Color('#e298b2');
+  private readonly silkZen = new THREE.Color('#1b0b15');
+  private readonly silkHor = new THREE.Color('#441e30');
+  private readonly silkGlow = new THREE.Color('#eab097');
+
+  private readonly themeZen = new THREE.Color();
+  private readonly themeHor = new THREE.Color();
+  private readonly themeGlow = new THREE.Color();
+  private readonly themeAcc = new THREE.Color();
 
   private readonly plumVoid = new THREE.Color('#0c0611');
   private readonly plumBase = new THREE.Color('#1a0c23');
@@ -499,8 +529,23 @@ export class EnvironmentDirector {
     this.colB.set(palB.accentHex);
     this.blendedPhotoAcc.copy(this.colA).lerp(this.colB, blendT).lerp(this.champagneBase, 0.25);
 
-    const stillZen = this.colA.copy(this.blendedPhotoDom).lerp(this.plumVoid, 0.6);
-    const stillHor = this.colB.copy(this.blendedPhotoDom).lerp(this.plumBase, 0.24);
+    const beatTheme =
+      PHOTO_ARTISTIC_THEMES[
+        Math.max(0, Math.min(PHOTO_ARTISTIC_THEMES.length - 1, input.photoBeatIndex ?? 0))
+      ];
+    this.themeZen.set(beatTheme.zenith);
+    this.themeHor.set(beatTheme.horizon);
+    this.themeGlow.set(beatTheme.glow);
+    this.themeAcc.set(beatTheme.accent);
+
+    const stillZen = this.colA
+      .copy(this.blendedPhotoDom)
+      .lerp(this.plumVoid, 0.56)
+      .lerp(this.themeZen, 0.54);
+    const stillHor = this.colB
+      .copy(this.blendedPhotoDom)
+      .lerp(this.plumBase, 0.22)
+      .lerp(this.themeHor, 0.52);
 
     this.tmpZenith.setRGB(
       this.midnightZen.r * w.midnight +
@@ -550,7 +595,10 @@ export class EnvironmentDirector {
         stillHor.b * w.photoStillness,
     );
 
-    this.colA.copy(this.blendedPhotoDom).lerp(this.blendedPhotoAcc, 0.42);
+    this.colA
+      .copy(this.blendedPhotoDom)
+      .lerp(this.blendedPhotoAcc, 0.42)
+      .lerp(this.themeGlow, 0.56);
     this.tmpGlow.setRGB(
       this.midnightGlow.r * w.midnight +
         this.bloomGlow.r * w.bloom +
@@ -577,6 +625,8 @@ export class EnvironmentDirector {
 
     this.tmpAccDust
       .copy(this.blendedPhotoAcc)
+      .lerp(this.themeAcc, 0.50 * w.photoStillness)
+      .lerp(this.silkGlow, w.silk * 0.72)
       .lerp(this.celGlow, w.celestial * 0.85)
       .lerp(this.crystalGlow, w.crystal * 0.7);
     this.tmpBlushDust

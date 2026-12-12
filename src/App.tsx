@@ -93,6 +93,12 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   focusedPhoto: null,
   flowerStats: { petalCount: 38, vertexCount: 0 },
   mosaicStats: { tileCount: 216, cols: 18, rows: 12 },
+  orbitParticleCount: 11200,
+  activeNoteText: null,
+  activeNoteScrollT: 0,
+  activePhotoWorldWidth: 2.2,
+  interactionRoutingMode: 'typography',
+  finalMessageOpacity: 0,
   estimatedGpuMemoryMb: 12.0,
   drawCalls: 0,
   triangles: 0,
@@ -355,6 +361,10 @@ export function App() {
   );
 
   const activePhotoMeta = photos[snapshot.activePhotoIndex];
+  const resolvedNoteText =
+    snapshot.activeNoteText && snapshot.interactionRoutingMode === 'photo-heart'
+      ? activePhotoMeta?.caption?.trim() || snapshot.activeNoteText
+      : snapshot.activeNoteText;
 
   return (
     <>
@@ -369,7 +379,10 @@ export function App() {
         chapters={GATE4_CHAPTERS}
         activeChapterIndex={snapshot.timeline.activeChapterIndex}
         chapterProgress={snapshot.timeline.chapterProgress}
-        activePhotoCaption={snapshot.activeSharpSlot ? activePhotoMeta?.caption : undefined}
+        activeNoteText={resolvedNoteText}
+        activeNoteScrollT={snapshot.activeNoteScrollT}
+        finalMessageOpacity={snapshot.finalMessageOpacity}
+        finalBirthdayMessage={snapshot.tuning.finalBirthdayMessage}
         focusedPhoto={snapshot.focusedPhoto}
         reducedMotion={effectiveReducedMotion}
         isAutoPlaying={snapshot.isAutoPlaying}

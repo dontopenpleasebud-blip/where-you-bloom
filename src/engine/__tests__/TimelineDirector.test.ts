@@ -49,17 +49,17 @@ describe('TimelineDirector continuous reversible timeline', () => {
   it('tracks chapter indices and chapter progress continuously', () => {
     const timeline = new TimelineDirector();
     timeline.setProgressImmediate(0.0);
-    assert.equal(timeline.getState().activeChapterId, 'ambient-opening');
+    assert.equal(timeline.getState().activeChapterId, 'typography-opening');
 
-    timeline.setProgressImmediate(0.52);
-    assert.equal(timeline.getState().activeChapterId, 'spatial-memory-gallery');
+    timeline.setProgressImmediate(0.49);
+    assert.equal(timeline.getState().activeChapterId, 'photo-05-rest');
     assert.ok(
       timeline.getState().chapterProgress > 0.45 &&
         timeline.getState().chapterProgress < 0.70,
     );
 
     timeline.setProgressImmediate(1.0);
-    assert.equal(timeline.getState().activeChapterId, 'hero-photo-07-rest');
+    assert.equal(timeline.getState().activeChapterId, 'final-birthday-note');
     assert.equal(timeline.getState().chapterProgress, 1);
   });
 

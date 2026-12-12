@@ -563,6 +563,11 @@ export function DevDiagnosticsPanel({
               {snapshot.flowerStats.petalCount} / {snapshot.flowerStats.vertexCount}
             </span>
 
+            <span className="dev-metrics-grid__key">Orbit particles</span>
+            <span className="dev-metrics-grid__val">
+              {snapshot.orbitParticleCount} · Route: {snapshot.interactionRoutingMode}
+            </span>
+
             <span className="dev-metrics-grid__key">Draw calls / Tris</span>
             <span className="dev-metrics-grid__val">
               {snapshot.drawCalls} / {snapshot.triangles}
@@ -683,6 +688,37 @@ export function DevDiagnosticsPanel({
               step={0.05}
               value={tuning.ribbonWidth}
               onChange={(e) => onUpdateTuning({ ribbonWidth: Number(e.target.value) })}
+            />
+          </label>
+
+          <div className="dev-row">
+            <button
+              type="button"
+              className={`dev-chip ${tuning.particleOnlyPhotos ? 'dev-chip--active' : ''}`}
+              onClick={() => onUpdateTuning({ particleOnlyPhotos: !tuning.particleOnlyPhotos })}
+            >
+              {tuning.particleOnlyPhotos ? 'Mode: Particle-Only Photos' : 'Mode: Solid Quad Compare'}
+            </button>
+          </div>
+
+          <label className="dev-slider-row">
+            <span>Recipient name (particle line)</span>
+            <input
+              type="text"
+              className="dev-caption-input"
+              placeholder="Optional name under Happy Birthday…"
+              value={tuning.recipientName}
+              onChange={(e) => onUpdateTuning({ recipientName: e.target.value })}
+            />
+          </label>
+
+          <label className="dev-slider-row">
+            <span>Final birthday message</span>
+            <textarea
+              className="dev-caption-input"
+              rows={3}
+              value={tuning.finalBirthdayMessage}
+              onChange={(e) => onUpdateTuning({ finalBirthdayMessage: e.target.value })}
             />
           </label>
 

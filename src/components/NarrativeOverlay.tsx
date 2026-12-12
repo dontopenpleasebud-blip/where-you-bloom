@@ -9,7 +9,10 @@ export interface NarrativeOverlayProps {
   chapters: readonly ChapterDefinition[];
   activeChapterIndex: number;
   chapterProgress: number;
-  activePhotoCaption?: string;
+  activeNoteText?: string | null;
+  activeNoteScrollT?: number;
+  finalMessageOpacity?: number;
+  finalBirthdayMessage?: string;
   focusedPhoto: FocusedPhotoState | null;
   reducedMotion: boolean;
   isAutoPlaying: boolean;
@@ -59,7 +62,10 @@ export function NarrativeOverlay({
   chapters,
   activeChapterIndex,
   chapterProgress,
-  activePhotoCaption,
+  activeNoteText,
+  activeNoteScrollT = 0,
+  finalMessageOpacity = 0,
+  finalBirthdayMessage = '',
   focusedPhoto,
   reducedMotion,
   isAutoPlaying,
@@ -78,6 +84,7 @@ export function NarrativeOverlay({
   const isOpening = activeChapterIndex === 0;
   const isEnd = activeChapterIndex === chapters.length - 1;
   const isInteractiveChapter =
+    currentChapter?.id === 'photographic-orbit' ||
     currentChapter?.id === 'spatial-memory-gallery' ||
     currentChapter?.id === 'mosaic-assembly';
   const isInspecting = inspectionMode !== 'none';
@@ -99,10 +106,21 @@ export function NarrativeOverlay({
   } as CSSProperties;
 
   const titleParts = splitEditorialTitle(currentChapter.title);
-  const displayCopy =
-    activePhotoCaption && activePhotoCaption.trim().length > 0
-      ? activePhotoCaption
-      : currentChapter.subtitle;
+  const noteTextTrimmed = activeNoteText?.trim() ?? '';
+  const hasActiveNote = noteTextTrimmed.length > 0 && currentChapter?.formationKind === 'photo';
+  const noteEnter = clamp01(activeNoteScrollT / 0.22);
+  const noteExit = clamp01((1 - activeNoteScrollT) / 0.20);
+  const noteAlpha = reducedMotion ? 1 : Math.min(noteEnter, noteExit);
+  const noteShiftPx = reducedMotion ? 0 : (1 - activeNoteScrollT * 2) * 38;
+  const noteStyle = {
+    '--note-alpha': noteAlpha.toFixed(3),
+    '--note-shift': `${noteShiftPx.toFixed(1)}px`,
+  } as CSSProperties;
+  const finalLines = finalBirthdayMessage
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const showFinalOverlay = (isEnd || finalMessageOpacity > 0.08) && !isInspecting && !focusedPhoto;
 
   return (
     <div className="experience-shell">
@@ -223,15 +241,53 @@ export function NarrativeOverlay({
         </div>
       )}
 
+      {/* Upward-scrolling personal appreciation note strictly scoped to photo intervals */}
+      {!isInspecting && !focusedPhoto && hasActiveNote && (
+        <aside className="upward-note" aria-live="polite" style={noteStyle}>
+          <p className="upward-note__text">{noteTextTrimmed}</p>
+        </aside>
+      )}
+
+      {/* Peaceful Final Birthday Message (Gate 4R Finale) */}
+      {showFinalOverlay && finalLines.length > 0 && (
+        <section
+          className="final-birthday-overlay"
+          aria-label="Birthday wishes"
+          style={{ '--final-alpha': reducedMotion ? 1 : Math.max(0.25, finalMessageOpacity) } as CSSProperties}
+        >
+          <h1 className="final-birthday-overlay__lead">{finalLines[0]}</h1>
+          {finalLines.slice(1).map((line, idx) => (
+            <p
+              key={idx}
+              className={
+                idx === finalLines.length - 2
+                  ? 'final-birthday-overlay__closing'
+                  : 'final-birthday-overlay__body'
+              }
+            >
+              {line}
+            </p>
+          ))}
+        </section>
+      )}
+
       {!isInspecting && !focusedPhoto && currentChapter && (
         <div className="cinematic-caption" aria-live="polite" style={captionStyle}>
           <div className="cinematic-caption__inner">
-            <p className="cinematic-caption__label">{currentChapter.label}</p>
-            <h1 className="cinematic-caption__heading">
-              {titleParts.lead}
-              <em className="editorial-em">{titleParts.italicTail}</em>
-            </h1>
-            <p className="cinematic-caption__copy">{displayCopy}</p>
+            {isOpening ? (
+              <h1 className="sr-only">{currentChapter.title}</h1>
+            ) : !showFinalOverlay ? (
+              <>
+                <p className="cinematic-caption__label">{currentChapter.label}</p>
+                <h1 className="cinematic-caption__heading">
+                  {titleParts.lead}
+                  <em className="editorial-em">{titleParts.italicTail}</em>
+                </h1>
+                {!hasActiveNote && (
+                  <p className="cinematic-caption__copy">{currentChapter.subtitle}</p>
+                )}
+              </>
+            ) : null}
 
             {(isOpening || isEnd || isInteractiveChapter) && (
               <div className="cinematic-caption__actions" data-ui-interactive="true">
@@ -240,7 +296,7 @@ export function NarrativeOverlay({
                     <button
                       type="button"
                       className="shell-button shell-button--primary"
-                      onClick={() => onJumpToChapter(chapters[1]?.id ?? 'photo-01-rest')}
+                      onClick={() => onJumpToChapter('photo-01-rest')}
                     >
                       Begin journey
                     </button>
@@ -262,7 +318,9 @@ export function NarrativeOverlay({
                     className="shell-button"
                     onClick={onAccessibleInspectFeatured}
                   >
-                    Inspect featured memory
+                    {currentChapter?.id === 'photographic-orbit'
+                      ? 'Highlight foreground memory'
+                      : 'Inspect featured memory'}
                   </button>
                 )}
 
@@ -280,7 +338,7 @@ export function NarrativeOverlay({
                       className="shell-button"
                       onClick={onAccessibleTap}
                     >
-                      Pulse portrait
+                      Pulse blossom
                     </button>
                   </>
                 )}

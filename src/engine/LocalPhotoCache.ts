@@ -126,13 +126,17 @@ export async function readImagesFromDirectoryHandle(
     };
   }
 
-  const files: File[] = [];
+  const allImages: File[] = [];
   for await (const entry of handle.values()) {
     if (entry.kind === 'file' && IMAGE_EXT_RE.test(entry.name)) {
       const file = await (entry as FileSystemFileHandle).getFile();
-      files.push(file);
+      allImages.push(file);
     }
   }
+
+  // If folder contains both image01..07 and test-01..07, prefer image01..07 cleanly without duplicating.
+  const imageNamed = allImages.filter((f) => /^image\d+/i.test(f.name));
+  const files = imageNamed.length > 0 ? imageNamed : allImages;
 
   files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return {

@@ -309,10 +309,74 @@ body {
 }
 
 .narrative-milestone {
-  min-height: 100svh;
+  min-height: 62svh;
   display: flex;
   align-items: flex-end;
   pointer-events: none;
+}
+
+/* Upward-scrolling appreciation note (Gate 4R, unobstructed & borderless) */
+.upward-note {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(5.8rem, 15vh, 8.8rem);
+  transform: translate3d(-50%, var(--note-shift, 0px), 0);
+  opacity: var(--note-alpha, 0);
+  width: min(36rem, calc(100% - 2.4rem));
+  text-align: center;
+  z-index: 21;
+  pointer-events: none;
+}
+
+.upward-note__text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: clamp(1.06rem, 2.2vw, 1.42rem);
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  color: var(--color-ivory);
+  text-shadow: 0 3px 22px rgba(4, 2, 10, 0.92), 0 1px 6px rgba(4, 2, 10, 0.95);
+}
+
+/* Final Birthday Message Overlay */
+.final-birthday-overlay {
+  position: fixed;
+  left: clamp(1.1rem, 4.5vw, 3.25rem);
+  right: clamp(1.1rem, 4.5vw, 3.25rem);
+  bottom: clamp(5.2rem, 13vh, 7.6rem);
+  max-width: 38rem;
+  z-index: 22;
+  opacity: var(--final-alpha, 1);
+  pointer-events: none;
+}
+
+.final-birthday-overlay__lead {
+  margin: 0 0 0.55rem;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(2.1rem, 4.8vw, 3.5rem);
+  line-height: 1.04;
+  color: var(--color-ivory);
+  text-shadow: 0 4px 28px rgba(4, 2, 12, 0.85);
+}
+
+.final-birthday-overlay__body {
+  margin: 0 0 0.45rem;
+  max-width: 44ch;
+  font-size: clamp(0.95rem, 1.5vw, 1.12rem);
+  line-height: 1.55;
+  color: rgba(246, 239, 230, 0.92);
+  text-shadow: 0 2px 18px rgba(4, 2, 12, 0.9);
+}
+
+.final-birthday-overlay__closing {
+  margin: 0.35rem 0 0;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: clamp(1.25rem, 2.4vw, 1.65rem);
+  color: var(--color-champagne);
+  text-shadow: 0 3px 20px rgba(4, 2, 12, 0.9);
 }
 
 /* Whisper-quiet editorial floating typography (keeps portraits & rose clear) */
@@ -616,6 +680,15 @@ body {
     transition: none;
     transform: none;
     clip-path: none;
+    opacity: 1;
+  }
+
+  .upward-note {
+    transform: translate3d(-50%, 0, 0);
+    opacity: 1;
+  }
+
+  .final-birthday-overlay {
     opacity: 1;
   }
 }

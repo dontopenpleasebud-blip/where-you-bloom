@@ -14,7 +14,8 @@ This document permanently records the quality benchmark, compositional principle
   1. **Midnight Awakening:** Deep plum/midnight intimacy, very fine distant stars, controlled central focal light.
   2. **Botanical Bloom:** Rich rose, burgundy, and warm champagne lighting, soft volumetric depth, drifting pollen, backlit petals.
   3. **Floating Petals:** Magenta and muted violet atmospheric currents, three-dimensional floating petals, clear foreground/mid/far depth separation.
-  4. **Celestial Transformation:** Deep sapphire, violet, and silver tones, sparse starlight, luminous celestial glow visibly distinct from the rose world.
+  4. **Luminous Blush Lotus (`secondary-botanical`):** Cupped lotus petal evolution (`uFormMorph -> 1.0`) in pearlescent blush & antique champagne rim light.
+  5. **Celestial Transformation:** Deep sapphire, midnight blue, violet, and silver starlight paired with elongated orbital Star Flower petals (`uFormMorph -> 2.0`), glowing sapphire core, and seven orbiting particle memories.
   5. **Photographic Stillness:** Photo-responsive palette constrained for strong contrast, calmer motion, carefully placed halo, zero foreground dust obscuring portraits, and untinted photographic rendering.
 - **Controlled visual particle density:** Raw GPU particle count (`16k–64k`) is decoupled from visual weight via per-particle luminance hierarchy, size variation, depth falloff, and negative space so openings and transitions feel airy and intentional rather than uniformly noisy.
 - **Expressive editorial typography:** Large editorial serif display typography with restrained italic accents, scroll-synchronized subtle reveals and masks, generous negative space, and zero permanent developer chrome in recipient-facing mode.

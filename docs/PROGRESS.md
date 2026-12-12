@@ -215,8 +215,33 @@
   - **User's 7 private photographs** (`.local-assets/test-photos/test-01..07.jpg`) have **not** been opened or visually evaluated by the automated agent (by privacy rule) and await user manual selection in the local browser drawer.
   - **Physical smartphone hardware performance & touch inertia** (real mobile GPU fill-rate, physical `2–3×` DPR, iOS/Android Safari scroll momentum) remains **unverified** (emulated viewports only test layout & synthetic input).
   - Recommended Gate 5 work: enchanted garden biome, birthday cake & interactive candles, personal letter presentation, memory tree finale, and opt-in audio architecture built on the unified `GATE4_CHAPTERS` timeline.
-- **User approval:** pending (Gate 4 review & manual 7-photo / physical-phone validation requested)
-- **Next gate (do not start without approval):** Gate 5 — Enchanted Garden, Cake & Finale
+- **User approval:** superseded / revised into Gate 4R (`3b5f55f` local rollback baseline)
+
+## Gate 4R — The Complete Cinematic Birthday Journey (`4R-A / 4R-B / 4R-C`) (implemented, awaiting user & physical-mobile review)
+- **Date & rollback reference:** 2026-12-12; built cleanly on Gate 4 local rollback commit `3b5f55f` (`gate-4-universe: Gate 4 baseline before Gate 4R revision`).
+- **Privacy finding & remediation (`src/assets/image*.jpg`):**
+  - Observed `image01.jpg`–`image07.jpg` placed inside `src/assets/` alongside `.local-assets/test-photos/image01.jpg`–`image07.jpg` (and `test-01..07.jpg`).
+  - Left all original files intact on disk, added `src/assets/image*` & `src/assets/test-*` to `.gitignore`, extended `vite.config.ts` HTTP `403` middleware and `fs.deny` to block direct `/src/assets/image*` HTTP requests (`verified: 403`), and updated [`LocalPhotoCache.ts`](../src/engine/LocalPhotoCache.ts) + folder loader so selecting `.local-assets/test-photos/` cleanly prefers `image01..07` in numeric order without duplicate loading.
+- **Architectural & shader deliverables:**
+  - **Particle-only photography (`ParticleEngine.ts`, `UniverseChoreography.ts`):** Disabled `PhotoSurface` (`sharpPhotoOpacity = 0`) across the entire primary 23-beat `GATE4R_CHAPTERS` timeline; added `uRestingLock`, stratified `16k–64k` anti-aliased disc splats, `'typography-whirlpool'`, `'heart-morph'`, and `'golden-wave'` GPU transitions.
+  - **Particle Typography & 3D Hearts:** [`TextGlyphSampler.ts`](../src/engine/formations/TextGlyphSampler.ts) rasterizes crisp *"Happy Birthday"* (+ optional recipient line) serif particles; [`HeartFormationSampler.ts`](../src/engine/formations/HeartFormationSampler.ts) generates volumetric 3D hearts (`heart-3d`, `heart-luminous`).
+  - **Heart SDF Disturbance & Scene-Aware Routing (`ParticleEngine.ts`, `RenderEngine.ts`):** Replaced circular scatter on portraits with exact GLSL 2D Heart SDF (`1.0 - smoothStepVal(-0.24, 0.14, hd)` mirrored in `evaluateHeartMask`), scoped to `interactionMode === 'photo-heart'` (~`14.5%` photo width), disabling photo scatter once the rose chapter begins (`botanical` shimmer wave only) and routing `orbit` taps to orbital frame highlight.
+  - **Upward Notes & Finale Copy (`NarrativeOverlay.tsx`, `src/index.css`):** Each of the 7 photos holds its particle formation strictly past its upward-scrolling placeholder note (`noteEnd < dissolveStart`), ending with configurable multi-line birthday wishes and replay controls.
+  - **Botanical Evolution & Pooled 7-Memory Orbit:** Extended [`PetalMaterial.ts`](../src/engine/botanical/PetalMaterial.ts) & [`FlowerEngine.ts`](../src/engine/botanical/FlowerEngine.ts) (`uFormMorph`: `0` Rose -> `1` Luminous Sacred Blush Lotus -> `2` Celestial Sapphire-Silver Star Flower with coherent finite-difference normals); added [`MemoryOrbitEngine.ts`](../src/engine/orbit/MemoryOrbitEngine.ts) rendering all 7 orbiting particle photographs in **1 pooled GPU draw call** (`11,200 / 22,400 / 32,200` total orbiting particles across quality tiers) and synchronized bespoke 7-photo artistic palettes in [`EnvironmentDirector.ts`](../src/engine/EnvironmentDirector.ts).
+- **Commands & actual results:**
+  - `npm test` (`node --test src/engine/__tests__/*.test.ts`) → **passed (`45/45` tests across `14` suites, `0` failures, `~1110 ms`)**.
+  - `npm run lint` (`eslint .`) → **passed (`0` errors/warnings)**.
+  - `npm run build` (`tsc -b && vite build`) → **passed (`51` modules, `dist/assets/index-50nIIHRT.js` `999.77 kB` / gzip `270.23 kB`, `473 ms`)**.
+- **Playwright Chromium WebGL 2 checks (`http://localhost:5174/`, synthetic non-private images only):**
+  - `GET /.local-assets/test-photos/image01.jpg` → **`403`**; `GET /src/assets/image01.jpg` → **`403`**.
+  - `0` console errors, `0` console warnings, `0` page errors; reverse scroll (`0.992 -> 0.382`) restored `"Sapphire & Warm Amber"` cleanly; `WEBGL_lose_context` recovery passed (`lostFallbackVisible: true`, `restoredCanvasPresent: true`); `overflowX` false across `360×800`, `390×844`, `430×932`, `768×1024`, `844×390` landscape.
+  - Captures & WebM video: `C:\Users\BHARGAV\.gemini\antigravity\brain\c4ecc31e-15d9-484c-b5d8-6c5a459b494c\scratch\gate4r\` (`01`..`16`, `vp-*`, `gate4r-forward-reverse.webm`).
+  - **Measured frame telemetry (`1440×900 @ DPR 1.00`, `activeLoopCount: 1`):**
+    - Under steady 60 Hz scheduling (`task-1265`, `refined 64,000 + 1,800`, `32,200` orbiting particles, `38` petals / `48,992` tris): `Luminous Blush Lotus` **`16.7 / 16.8 / 16.9 ms`** (`15` draw calls), `Celestial Star Flower` **`16.7 / 16.9 / 17.0 ms`** (`5` draw calls), `Seven Orbiting Memories` **`16.7 / 17.0 / 17.3 ms`** (`~60 fps`, `6` draw calls, `~10.6 MB` VRAM).
+    - Under post-fix Chromium 30 Hz background pacing (`task-1305`, `conservative 16,000 + 900`, `11,200` orbit): `33.3–33.4 / 33.7–33.8 ms` (`~30 fps`, `3–15` draw calls across Hearts, Rose, Lotus, Celestial Flower, and Orbiting Memories).
+- **Untested items:** User's actual 7 private photographs (`image01..07.jpg` / `test-01..07.jpg`) and physical mobile smartphone GPU/touch validation remain **unverified** (awaiting user local testing).
+- **User approval:** pending
+- **Next gate (do not start without approval):** Gate 5 (Enchanted Garden, Cake & Personal Finale)
 
 ## Required checkpoint entry template
 - Gate, date and commit / rollback reference:

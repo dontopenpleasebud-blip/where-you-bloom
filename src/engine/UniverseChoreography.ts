@@ -1,6 +1,11 @@
 import { clamp01 } from './TimelineDirector.ts';
 import { smoothstep } from './TimelineChoreography.ts';
 import type { ParticleTransitionMode } from './ParticleEngine.ts';
+import {
+  DEFAULT_PLACEHOLDER_NOTES,
+  GATE4R_CHAPTERS,
+  type SceneInteractionMode,
+} from './types.ts';
 
 export type UniverseEnvironmentId =
   | 'midnight-awakening'
@@ -10,7 +15,8 @@ export type UniverseEnvironmentId =
   | 'memory-gallery'
   | 'crystal-stillness'
   | 'celestial-transformation'
-  | 'photographic-stillness';
+  | 'photographic-stillness'
+  | 'lotus-blush';
 
 export interface UniverseEnvWeights {
   midnight: number;
@@ -33,30 +39,37 @@ export interface UniverseChoreographyState {
   particleVisibility: number;
   particleAmbientMix: number;
   particleCelestialMix: number;
+  particleRestingLock: number;
 
-  // Active untinted sharp photo beat (0..6) & fade opacity
+  // Gate 4R particle-only active photo beat (0..6) & upward note state
   activePhotoBeat: number | null;
   activePaletteBeat: number;
-  sharpPhotoOpacity: number;
+  sharpPhotoOpacity: number; // 0 in primary particle-only Gate 4R experience
+  particlePhotoHold: number; // 1 when a resting photo particle formation holds cleanly
+  activeNoteText: string | null;
+  activeNoteScrollT: number; // [0..1] bottom -> center -> top scroll travel
+  interactionMode: SceneInteractionMode;
+  finalMessageOpacity: number;
 
-  // Living rose (preserved Gate 3 core)
+  // Living botanical evolution (Rose -> Petal Vortex -> Luminous Blush Lotus -> Celestial Star Flower)
   flowerOpacity: number;
   flowerScale: number;
   bloomProgress: number;
   separationProgress: number;
+  flowerFormMorph: number; // 0 = Rose, 1 = Luminous Lotus, 2 = Celestial Orbital Flower
   macroWeight: number;
 
-  // Gate 4C Living Ribbon & Crystal Memory reveals
+  // Gate 4R Final Orbiting Particle Memories
+  orbitVisibility: number;
+  orbitEmergence: number;
+
+  // Preserved inspection-only Gate 4 subsystem weights (0 during primary Gate 4R journey)
   ribbonVisibility: number;
   ribbonReveal: number;
   crystalVisibility: number;
   crystalReveal: number;
-
-  // Gate 4A Spatial 3D Memory Gallery
   galleryVisibility: number;
   galleryProgress: number;
-
-  // Gate 4B Instanced Living Mosaic
   mosaicVisibility: number;
   mosaicAssemblyProgress: number;
   mosaicHeroFade: number;
@@ -64,208 +77,354 @@ export interface UniverseChoreographyState {
   // Atmosphere & Camera shared curves
   vortexEnergy: number;
   restingCalmness: number;
+  lotusEnvWeight: number;
   envWeights: UniverseEnvWeights;
   activeEnvironment: UniverseEnvironmentId;
 }
 
+interface PhotoWindow {
+  beat: number;
+  start: number;
+  end: number;
+  noteStart: number;
+  noteEnd: number;
+}
+
+const PHOTO_WINDOWS: readonly PhotoWindow[] = [
+  { beat: 0, start: 0.056, end: 0.120, noteStart: 0.064, noteEnd: 0.114 },
+  { beat: 1, start: 0.162, end: 0.226, noteStart: 0.170, noteEnd: 0.220 },
+  { beat: 2, start: 0.256, end: 0.320, noteStart: 0.264, noteEnd: 0.314 },
+  { beat: 3, start: 0.350, end: 0.414, noteStart: 0.358, noteEnd: 0.408 },
+  { beat: 4, start: 0.456, end: 0.520, noteStart: 0.464, noteEnd: 0.514 },
+  { beat: 5, start: 0.550, end: 0.614, noteStart: 0.558, noteEnd: 0.608 },
+  { beat: 6, start: 0.644, end: 0.708, noteStart: 0.652, noteEnd: 0.702 },
+];
+
+export { PHOTO_WINDOWS };
+
 /**
- * Unified master Gate 4 timeline choreography mapping normalized progress [0, 1]
- * across 7 photographs + living rose + silk ribbons + spatial gallery + crystal +
- * photographic mosaic + hero resolution reversibly and synchronously.
+ * Reversible data-driven Gate 4R evaluator mapping normalized master scroll progress [0, 1]
+ * synchronously across:
+ * Typography -> Whirlpool -> Image01..07 (particle-only + scrolling notes + 3D hearts) ->
+ * Rosebud -> Rose -> Macro -> Detached Petals -> Sacred Blush Lotus -> Celestial Flower ->
+ * 7 Orbiting Particle Memories -> Final Birthday Note.
  */
 export function evaluateUniverseChoreography(
   rawProgress: number,
+  options?: { particleOnlyPhotos?: boolean },
 ): UniverseChoreographyState {
   const p = clamp01(rawProgress);
+  const particleOnly = options?.particleOnlyPhotos ?? true;
 
-  // 1. Sharp resting plateaus for each featured beat (0..6)
-  const sharp0 = smoothstep(0.052, 0.072, p) * (1 - smoothstep(0.112, 0.132, p));
-  const sharp1 = smoothstep(0.305, 0.326, p) * (1 - smoothstep(0.36, 0.38, p));
-  const sharp2 = smoothstep(0.405, 0.428, p) * (1 - smoothstep(0.456, 0.476, p));
-  const sharp3 = smoothstep(0.608, 0.630, p) * (1 - smoothstep(0.655, 0.675, p));
-  const sharp4 = smoothstep(0.695, 0.715, p) * (1 - smoothstep(0.74, 0.76, p));
-  const sharp5 = smoothstep(0.775, 0.795, p) * (1 - smoothstep(0.822, 0.842, p));
-  const sharp6 = smoothstep(0.950, 0.972, p); // Final Hero Photo 07
-
-  const sharpList = [sharp0, sharp1, sharp2, sharp3, sharp4, sharp5, sharp6];
+  // Resolve current resting photo & upward-scrolling personal note strictly inside [start, end]
   let activePhotoBeat: number | null = null;
-  let sharpPhotoOpacity = 0;
-  for (let i = 0; i < sharpList.length; i++) {
-    if (sharpList[i] > sharpPhotoOpacity) {
-      sharpPhotoOpacity = sharpList[i];
-      if (sharpList[i] > 0.002) {
-        activePhotoBeat = i;
+  let particlePhotoHold = 0;
+  let activeNoteText: string | null = null;
+  let activeNoteScrollT = 0;
+
+  for (const w of PHOTO_WINDOWS) {
+    if (p >= w.start && p <= w.end) {
+      activePhotoBeat = w.beat;
+      particlePhotoHold = 1.0;
+      if (p >= w.noteStart && p <= w.noteEnd) {
+        activeNoteScrollT = clamp01((p - w.noteStart) / (w.noteEnd - w.noteStart));
+        activeNoteText =
+          GATE4R_CHAPTERS.find((c) => c.photoBeat === w.beat)?.noteText ??
+          DEFAULT_PLACEHOLDER_NOTES[w.beat];
       }
+      break;
     }
   }
 
-  // Palette lookup beat tracks the nearest active memory cleanly
+  // Optional dev-only solid plane comparison toggle (`particleOnly = false`)
+  const sharpPhotoOpacity = particleOnly ? 0 : particlePhotoHold;
+
+  // Nearest palette beat for Photo 01..07 environment continuity
   let activePaletteBeat = 0;
-  if (p >= 0.90) activePaletteBeat = 6;
-  else if (p >= 0.745) activePaletteBeat = 5;
-  else if (p >= 0.66) activePaletteBeat = 4;
-  else if (p >= 0.56) activePaletteBeat = 3;
-  else if (p >= 0.37) activePaletteBeat = 2;
-  else if (p >= 0.27) activePaletteBeat = 1;
+  if (p >= 0.625) activePaletteBeat = 6;
+  else if (p >= 0.530) activePaletteBeat = 5;
+  else if (p >= 0.435) activePaletteBeat = 4;
+  else if (p >= 0.335) activePaletteBeat = 3;
+  else if (p >= 0.240) activePaletteBeat = 2;
+  else if (p >= 0.145) activePaletteBeat = 1;
 
-  // 2. Living Rose section (0.16..0.322)
-  const flowerEnter = smoothstep(0.165, 0.190, p);
-  const flowerExit = 1 - smoothstep(0.292, 0.320, p);
-  const flowerOpacity = clamp01(flowerEnter * flowerExit);
-  const flowerScale = 0.95 + 0.05 * smoothstep(0.16, 0.20, p);
-
-  const bloomProgress = clamp01(
-    smoothstep(0.195, 0.255, p) * 0.96 + smoothstep(0.255, 0.282, p) * 0.04,
-  );
-  const separationProgress = smoothstep(0.268, 0.318, p);
-  const macroWeight =
-    smoothstep(0.242, 0.256, p) * (1 - smoothstep(0.268, 0.282, p));
-
-  // 3. Silk Ribbon Reveal (0.365..0.460 unveiling Photo 03)
-  const ribbonVisibility =
-    smoothstep(0.360, 0.382, p) * (1 - smoothstep(0.438, 0.462, p));
-  const ribbonReveal = smoothstep(0.368, 0.442, p);
-
-  // 4. Spatial 3D Memory Gallery (0.460..0.575)
-  const galleryVisibility =
-    smoothstep(0.455, 0.482, p) * (1 - smoothstep(0.555, 0.578, p));
-  const galleryProgress = clamp01((p - 0.460) / (0.565 - 0.460));
-
-  // 5. Crystal Memory Reveal (0.565..0.665 framing Photo 04)
-  const crystalVisibility =
-    smoothstep(0.560, 0.585, p) * (1 - smoothstep(0.648, 0.672, p));
-  const crystalReveal = smoothstep(0.575, 0.642, p);
-
-  // 6. Living Photographic Mosaic (0.822..0.968 -> Hero Photo 07 pullback)
-  const mosaicVisibility =
-    smoothstep(0.822, 0.848, p) * (1 - smoothstep(0.948, 0.972, p));
-  const mosaicAssemblyProgress = smoothstep(0.832, 0.922, p);
-  const mosaicHeroFade = smoothstep(0.930, 0.955, p);
-
-  // 7. Dynamic Dual-Buffer Particle Formation Selector
+  // Dynamic dual-buffer formations & localized resting lock across all 23 beats
   let srcFormationKey: string;
   let dstFormationKey: string;
   let particleLocalT: number;
   let particleMode: ParticleTransitionMode;
   let particleAmbientMix = 0;
   let particleCelestialMix = 0;
+  let particleRestingLock = 0;
+  let interactionMode: SceneInteractionMode;
 
-  if (p < 0.115) {
-    // Prologue -> Photo 01
-    srcFormationKey = 'photo:0';
-    dstFormationKey = 'photo:0';
-    particleLocalT = smoothstep(0.015, 0.068, p);
+  if (p < 0.032) {
+    // 0: Opening Happy Birthday particle typography
+    srcFormationKey = 'typography:happy-birthday';
+    dstFormationKey = 'typography:happy-birthday';
+    particleLocalT = 1.0;
     particleMode = 'opening-to-photo';
-    particleAmbientMix = 1 - smoothstep(0.0, 0.055, p);
-  } else if (p < 0.195) {
-    // Photo 01 -> Closed Rosebud
+    particleRestingLock = 0.72;
+    interactionMode = 'typography';
+  } else if (p < 0.056) {
+    // 1: Typography -> 3D whirlpool -> Image01
+    srcFormationKey = 'typography:happy-birthday';
+    dstFormationKey = 'photo:0';
+    particleLocalT = smoothstep(0.032, 0.055, p);
+    particleMode = 'typography-whirlpool';
+    particleRestingLock = smoothstep(0.052, 0.056, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.120) {
+    // 2: Image01 resting plateau + Note 1
+    srcFormationKey = 'typography:happy-birthday';
+    dstFormationKey = 'photo:0';
+    particleLocalT = 1.0;
+    particleMode = 'typography-whirlpool';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.141) {
+    // 3a: Image01 -> 3D volumetric Heart
     srcFormationKey = 'photo:0';
-    dstFormationKey = 'rosebud';
-    particleLocalT = smoothstep(0.115, 0.175, p);
-    particleMode = 'photo-to-bud';
-  } else if (p < 0.282) {
-    // Keep particles suppressed inside solid rose bloom (no rosebud/detached-petal double overlay)
-    srcFormationKey = 'rosebud';
-    dstFormationKey = 'detached-petals';
-    particleLocalT = smoothstep(0.268, 0.286, p);
-    particleMode = 'petals-to-photo';
-    particleAmbientMix = 1 - smoothstep(0.268, 0.284, p);
-  } else if (p < 0.365) {
-    // Detached Rose Petals swirl gracefully outward & arrive onto Photo 02
-    srcFormationKey = 'detached-petals';
+    dstFormationKey = 'heart-3d';
+    particleLocalT = smoothstep(0.120, 0.139, p);
+    particleMode = 'heart-morph';
+    particleRestingLock = 0.28 * smoothstep(0.136, 0.141, p);
+    interactionMode = 'transit';
+  } else if (p < 0.162) {
+    // 3b: 3D Heart -> Image02
+    srcFormationKey = 'heart-3d';
     dstFormationKey = 'photo:1';
-    particleLocalT = smoothstep(0.286, 0.334, p);
-    particleMode = 'petals-to-photo';
-  } else if (p < 0.460) {
-    // Photo 02 -> Silk Ribbon -> Photo 03
+    particleLocalT = smoothstep(0.141, 0.160, p);
+    particleMode = 'heart-morph';
+    particleRestingLock = smoothstep(0.156, 0.162, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.226) {
+    // 4: Image02 resting plateau + Note 2
+    srcFormationKey = 'heart-3d';
+    dstFormationKey = 'photo:1';
+    particleLocalT = 1.0;
+    particleMode = 'heart-morph';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.256) {
+    // 5: Flowing stardust -> Image03
     srcFormationKey = 'photo:1';
     dstFormationKey = 'photo:2';
-    particleLocalT = smoothstep(0.362, 0.418, p);
+    particleLocalT = smoothstep(0.226, 0.254, p);
     particleMode = 'photo-morph';
-  } else if (p < 0.665) {
-    // Photo 03 -> Gallery -> Photo 04
+    particleRestingLock = smoothstep(0.250, 0.256, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.320) {
+    // 6: Image03 resting plateau + Note 3
+    srcFormationKey = 'photo:1';
+    dstFormationKey = 'photo:2';
+    particleLocalT = 1.0;
+    particleMode = 'photo-morph';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.350) {
+    // 7: Celestial spiral -> Image04
     srcFormationKey = 'photo:2';
     dstFormationKey = 'photo:3';
-    particleLocalT = smoothstep(0.552, 0.620, p);
-    particleMode = 'photo-morph';
-  } else if (p < 0.745) {
-    // Photo 04 -> Blush Drift -> Photo 05
+    particleLocalT = smoothstep(0.320, 0.348, p);
+    particleMode = 'celestial-to-photo';
+    particleCelestialMix = smoothstep(0.322, 0.335, p) * (1 - smoothstep(0.338, 0.350, p));
+    particleRestingLock = smoothstep(0.344, 0.350, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.414) {
+    // 8: Image04 resting plateau + Note 4
+    srcFormationKey = 'photo:2';
+    dstFormationKey = 'photo:3';
+    particleLocalT = 1.0;
+    particleMode = 'celestial-to-photo';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.435) {
+    // 9a: Image04 -> Luminous 3D Heart
     srcFormationKey = 'photo:3';
+    dstFormationKey = 'heart-luminous';
+    particleLocalT = smoothstep(0.414, 0.433, p);
+    particleMode = 'heart-morph';
+    particleRestingLock = 0.3 * smoothstep(0.430, 0.435, p);
+    interactionMode = 'transit';
+  } else if (p < 0.456) {
+    // 9b: Luminous Heart -> Image05
+    srcFormationKey = 'heart-luminous';
     dstFormationKey = 'photo:4';
-    particleLocalT = smoothstep(0.658, 0.708, p);
-    particleMode = 'petals-to-photo';
-  } else if (p < 0.835) {
-    // Photo 05 -> Celestial Vortex -> Photo 06
+    particleLocalT = smoothstep(0.435, 0.454, p);
+    particleMode = 'heart-morph';
+    particleRestingLock = smoothstep(0.450, 0.456, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.520) {
+    // 10: Image05 resting plateau + Note 5
+    srcFormationKey = 'heart-luminous';
+    dstFormationKey = 'photo:4';
+    particleLocalT = 1.0;
+    particleMode = 'heart-morph';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.550) {
+    // 11: Flowing botanical particles -> Image06
     srcFormationKey = 'photo:4';
     dstFormationKey = 'photo:5';
-    particleLocalT = smoothstep(0.742, 0.790, p);
-    particleMode = 'celestial-to-photo';
-    particleCelestialMix = smoothstep(0.740, 0.780, p) * (1 - smoothstep(0.785, 0.820, p));
-  } else {
-    // Photo 06 -> Mosaic Flight -> Hero Photo 07 background stardust
+    particleLocalT = smoothstep(0.520, 0.548, p);
+    particleMode = 'petals-to-photo';
+    particleRestingLock = smoothstep(0.544, 0.550, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.614) {
+    // 12: Image06 resting plateau + Note 6
+    srcFormationKey = 'photo:4';
+    dstFormationKey = 'photo:5';
+    particleLocalT = 1.0;
+    particleMode = 'petals-to-photo';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.644) {
+    // 13: Golden wave -> Image07
     srcFormationKey = 'photo:5';
     dstFormationKey = 'photo:6';
-    particleLocalT = smoothstep(0.830, 0.962, p);
+    particleLocalT = smoothstep(0.614, 0.642, p);
+    particleMode = 'golden-wave';
+    particleRestingLock = smoothstep(0.638, 0.644, p);
+    interactionMode = 'transit';
+  } else if (p <= 0.708) {
+    // 14: Image07 resting plateau + Note 7 (strictly precedes Rose!)
+    srcFormationKey = 'photo:5';
+    dstFormationKey = 'photo:6';
+    particleLocalT = 1.0;
+    particleMode = 'golden-wave';
+    particleRestingLock = 1.0;
+    interactionMode = 'photo-heart';
+  } else if (p < 0.742) {
+    // 15: Image07 dissolves into botanical particles -> Closed Rosebud
+    srcFormationKey = 'photo:6';
+    dstFormationKey = 'rosebud';
+    particleLocalT = smoothstep(0.708, 0.736, p);
+    particleMode = 'photo-to-bud';
+    interactionMode = 'botanical';
+  } else if (p < 0.858) {
+    // 16..18: Living Rose Bloom -> Macro -> Detached Petals Vortex
+    srcFormationKey = 'rosebud';
+    dstFormationKey = 'detached-petals';
+    particleLocalT = smoothstep(0.822, 0.854, p);
+    particleMode = 'petals-to-photo';
+    particleAmbientMix = 1 - smoothstep(0.820, 0.850, p);
+    interactionMode = 'botanical';
+  } else if (p < 0.946) {
+    // 19..20: Sacred Blush Lotus -> Celestial Star Flower (GPU solid evolution!)
+    srcFormationKey = 'detached-petals';
+    dstFormationKey = 'detached-petals';
+    particleLocalT = 0.0;
     particleMode = 'vortex-burst';
-    particleCelestialMix = smoothstep(0.825, 0.865, p) * (1 - smoothstep(0.940, 0.975, p));
+    particleCelestialMix = smoothstep(0.896, 0.934, p);
+    particleAmbientMix = 0.9;
+    interactionMode = 'botanical';
+  } else if (p < 0.978) {
+    // 21: Seven Photographic Particle Memories orbit the Celestial Flower
+    srcFormationKey = 'detached-petals';
+    dstFormationKey = 'photo:6';
+    particleLocalT = 0.0;
+    particleMode = 'vortex-burst';
+    particleCelestialMix = 1.0;
+    particleAmbientMix = 1.0;
+    interactionMode = 'orbit';
+  } else {
+    // 22: Final Happy Birthday Message & Serene Living Universe
+    srcFormationKey = 'detached-petals';
+    dstFormationKey = 'photo:6';
+    particleLocalT = 0.0;
+    particleMode = 'vortex-burst';
+    particleCelestialMix = 1.0;
+    particleAmbientMix = 1.0;
+    interactionMode = 'final-note';
   }
 
-  // Attenuate dense surface particles strongly while solid rose owns stage so rosebud/detached clouds never double-expose over petals
-  const solidRoseMask = smoothstep(0.178, 0.194, p) * (1 - smoothstep(0.286, 0.308, p));
+  // Living Botanical Timeline (begins strictly after Image07 + Note 7 at p = 0.708!)
+  const flowerEnter = smoothstep(0.728, 0.744, p);
+  const flowerOpacity = clamp01(flowerEnter);
+  const flowerScale = 0.94 + 0.06 * smoothstep(0.728, 0.765, p);
+
+  // Rosebud (0) -> Full Crimson Rose (1) across [0.742 .. 0.790]
+  const bloomProgress = clamp01(smoothstep(0.742, 0.788, p));
+  const macroWeight = smoothstep(0.790, 0.804, p) * (1 - smoothstep(0.812, 0.826, p));
+
+  // Petals detach outward into 3D vortex [0.818..0.858], then draw smoothly back together as Lotus [0.858..0.886]!
+  const detachRise = smoothstep(0.818, 0.848, p) * 0.88;
+  const detachGatherForLotus = 1 - smoothstep(0.856, 0.884, p);
+  const separationProgress = clamp01(detachRise * detachGatherForLotus);
+
+  // Continuous GPU botanical form evolution:
+  // 0.0 = Velvet Rose -> 1.0 = Luminous Sacred Blush Lotus [0.858..0.892] -> 2.0 = Celestial Star Flower [0.902..0.940]
+  const lotusMorph = smoothstep(0.856, 0.890, p);
+  const celestialMorph = smoothstep(0.902, 0.940, p);
+  const flowerFormMorph = lotusMorph + celestialMorph;
+
+  // Hide background particle surface cleanly once solid botanical geometry owns center
+  const solidFlowerMask = smoothstep(0.734, 0.746, p);
   const hideForObjects = Math.max(
     sharpPhotoOpacity * 0.85,
-    solidRoseMask * 0.97,
-    galleryVisibility * 0.76,
-    mosaicVisibility * 0.78,
-    ribbonVisibility * (1 - sharpPhotoOpacity) * 0.68,
-    crystalVisibility * (1 - sharpPhotoOpacity) * 0.74,
+    solidFlowerMask * (0.97 - separationProgress * 0.14),
   );
   const particleVisibility = clamp01(1 - hideForObjects);
 
+  // Final Orbit & Final Message curves
+  const orbitVisibility = smoothstep(0.944, 0.960, p);
+  const orbitEmergence = smoothstep(0.946, 0.974, p);
+  const finalMessageOpacity = smoothstep(0.976, 0.992, p);
+
   const flowEnergy =
-    smoothstep(0.115, 0.165, p) * (1 - smoothstep(0.175, 0.195, p)) +
-    smoothstep(0.275, 0.305, p) * (1 - smoothstep(0.315, 0.335, p)) +
-    smoothstep(0.745, 0.775, p) * (1 - smoothstep(0.785, 0.805, p)) +
-    smoothstep(0.825, 0.865, p) * (1 - smoothstep(0.925, 0.955, p));
+    smoothstep(0.032, 0.044, p) * (1 - smoothstep(0.046, 0.056, p)) +
+    smoothstep(0.120, 0.141, p) * (1 - smoothstep(0.145, 0.162, p)) +
+    smoothstep(0.226, 0.241, p) * (1 - smoothstep(0.245, 0.256, p)) +
+    smoothstep(0.320, 0.335, p) * (1 - smoothstep(0.340, 0.350, p)) +
+    smoothstep(0.414, 0.435, p) * (1 - smoothstep(0.440, 0.456, p)) +
+    smoothstep(0.520, 0.535, p) * (1 - smoothstep(0.540, 0.550, p)) +
+    smoothstep(0.614, 0.629, p) * (1 - smoothstep(0.634, 0.644, p)) +
+    smoothstep(0.708, 0.728, p) * (1 - smoothstep(0.734, 0.744, p)) +
+    separationProgress * 0.9;
 
   const restingCalmness = clamp01(
-    Math.max(sharpPhotoOpacity, macroWeight * 0.55, galleryVisibility * 0.35),
+    Math.max(
+      particlePhotoHold,
+      macroWeight * 0.55,
+      finalMessageOpacity * 0.75,
+      (p < 0.025 ? 0.65 : 0),
+    ),
   );
   const vortexEnergy = clamp01(flowEnergy);
 
   // Continuous normalized environment blending
-  const wMidnight = Math.max(0.01, 1 - smoothstep(0.02, 0.075, p));
-  const wBloom = smoothstep(0.15, 0.21, p) * (1 - smoothstep(0.27, 0.31, p));
+  const wMidnight = Math.max(0.01, 1 - smoothstep(0.020, 0.055, p));
+  const wPhotoStill = particlePhotoHold * 1.15;
+  const wBloom =
+    smoothstep(0.726, 0.748, p) * (1 - smoothstep(0.818, 0.840, p));
   const wPetals =
-    smoothstep(0.275, 0.31, p) * (1 - smoothstep(0.34, 0.37, p)) +
-    smoothstep(0.66, 0.695, p) * (1 - smoothstep(0.72, 0.75, p));
-  const wSilk = ribbonVisibility;
-  const wCrystal = crystalVisibility;
-  const wCelestial =
-    smoothstep(0.745, 0.78, p) * (1 - smoothstep(0.81, 0.84, p)) +
-    mosaicVisibility * 0.45;
-  const wPhotoStill = Math.max(sharpPhotoOpacity, galleryVisibility * 0.65);
+    smoothstep(0.814, 0.835, p) * (1 - smoothstep(0.858, 0.880, p));
+  const lotusEnvWeight =
+    smoothstep(0.856, 0.878, p) * (1 - smoothstep(0.902, 0.928, p));
+  const wSilk = lotusEnvWeight * 1.15;
+  const wCelestial = smoothstep(0.900, 0.930, p) * 1.25;
+  const wCrystal = 0;
 
   const rawTotal =
     wMidnight + wBloom + wPetals + wSilk + wCrystal + wCelestial + wPhotoStill || 1;
+
   const envWeights: UniverseEnvWeights = {
     midnight: wMidnight / rawTotal,
     bloom: wBloom / rawTotal,
     petals: wPetals / rawTotal,
     celestial: wCelestial / rawTotal,
     photoStillness: wPhotoStill / rawTotal,
-    crystal: wCrystal / rawTotal,
+    crystal: 0,
     silk: wSilk / rawTotal,
   };
 
   let activeEnvironment: UniverseEnvironmentId = 'midnight-awakening';
-  if (wCrystal > 0.35) activeEnvironment = 'crystal-stillness';
-  else if (wSilk > 0.35) activeEnvironment = 'silk-reveal';
-  else if (galleryVisibility > 0.4) activeEnvironment = 'memory-gallery';
-  else if (wBloom > 0.3) activeEnvironment = 'botanical-bloom';
-  else if (wCelestial > 0.3) activeEnvironment = 'celestial-transformation';
-  else if (wPetals > 0.3) activeEnvironment = 'floating-petals';
-  else if (wPhotoStill > 0.35) activeEnvironment = 'photographic-stillness';
+  if (wCelestial / rawTotal > 0.35) activeEnvironment = 'celestial-transformation';
+  else if (lotusEnvWeight > 0.35) activeEnvironment = 'lotus-blush';
+  else if (wPetals / rawTotal > 0.30) activeEnvironment = 'floating-petals';
+  else if (wBloom / rawTotal > 0.30) activeEnvironment = 'botanical-bloom';
+  else if (particlePhotoHold > 0.35) activeEnvironment = 'photographic-stillness';
 
   return {
     progress: p,
@@ -276,25 +435,35 @@ export function evaluateUniverseChoreography(
     particleVisibility,
     particleAmbientMix,
     particleCelestialMix,
+    particleRestingLock,
     activePhotoBeat,
     activePaletteBeat,
     sharpPhotoOpacity,
+    particlePhotoHold,
+    activeNoteText,
+    activeNoteScrollT,
+    interactionMode,
+    finalMessageOpacity,
     flowerOpacity,
     flowerScale,
     bloomProgress,
     separationProgress,
+    flowerFormMorph,
     macroWeight,
-    ribbonVisibility,
-    ribbonReveal,
-    crystalVisibility,
-    crystalReveal,
-    galleryVisibility,
-    galleryProgress,
-    mosaicVisibility,
-    mosaicAssemblyProgress,
-    mosaicHeroFade,
+    orbitVisibility,
+    orbitEmergence,
+    ribbonVisibility: 0,
+    ribbonReveal: 0,
+    crystalVisibility: 0,
+    crystalReveal: 0,
+    galleryVisibility: 0,
+    galleryProgress: 0,
+    mosaicVisibility: 0,
+    mosaicAssemblyProgress: 0,
+    mosaicHeroFade: 0,
     vortexEnergy,
     restingCalmness,
+    lotusEnvWeight,
     envWeights,
     activeEnvironment,
   };
