@@ -59,7 +59,7 @@ function isSupportedImageFile(file: File): boolean {
   return ALLOWED_EXTENSIONS.test(file.name);
 }
 
-async function decodeFileToBoundedCanvases(file: File): Promise<{
+async function decodeFileToBoundedCanvases(file: Blob): Promise<{
   width: number;
   height: number;
   displayCanvas: HTMLCanvasElement;
@@ -337,6 +337,69 @@ export class AssetManager {
     }
 
     return { addedCount, errors };
+  }
+
+  /**
+   * Decodes and loads bundled or static image URLs locally via Browser ImageBitmap/fetch,
+   * preserving EXIF orientation, aspect ratio, and zero filename exposure.
+   */
+  public async loadBundledAssetUrls(urls: readonly string[]): Promise<PhotoLoadResult> {
+    if (urls.length === 0 || this.disposed) {
+      return { addedCount: 0, errors: [] };
+    }
+
+    const errors: string[] = [];
+    const nextRecords: LoadedPhotoRecord[] = [];
+    const limit = Math.min(MAX_LOADED_PHOTOS, urls.length);
+
+    for (let i = 0; i < limit; i++) {
+      try {
+        const res = await fetch(urls[i]);
+        if (!res.ok) {
+          errors.push(`Bundled asset #${i + 1} failed HTTP fetch (${res.status}).`);
+          continue;
+        }
+        const blob = await res.blob();
+        const decoded = await decodeFileToBoundedCanvases(blob);
+        if (this.disposed) return { addedCount: 0, errors };
+
+        this.localSequence += 1;
+        const palette = extractPhotoPalette({
+          pixels: decoded.samplingPixels,
+          width: decoded.samplingWidth,
+          height: decoded.samplingHeight,
+        });
+
+        nextRecords.push({
+          id: `asset-${i + 1}`,
+          label: `Memory #${i + 1} (${decoded.width}×${decoded.height})`,
+          caption: '',
+          envOverride: null,
+          sourceType: 'local-file',
+          width: decoded.width,
+          height: decoded.height,
+          aspect: decoded.width / decoded.height,
+          displayCanvas: decoded.displayCanvas,
+          samplingPixels: decoded.samplingPixels,
+          samplingWidth: decoded.samplingWidth,
+          samplingHeight: decoded.samplingHeight,
+          palette,
+          texture: null,
+        });
+      } catch {
+        errors.push(`Bundled asset #${i + 1} could not be decoded.`);
+      }
+    }
+
+    if (nextRecords.length > 0 && !this.disposed) {
+      this.releaseAllTexturesAndRecords();
+      this.records = nextRecords;
+      this.heroPhotoId = this.records[this.records.length - 1]?.id ?? null;
+      this.mosaicTargetId = this.heroPhotoId;
+      this.tileAtlasDirty = true;
+    }
+
+    return { addedCount: nextRecords.length, errors };
   }
 
   public async replacePhotoAt(index: number, file: File): Promise<PhotoLoadResult> {

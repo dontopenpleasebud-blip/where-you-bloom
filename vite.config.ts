@@ -8,8 +8,6 @@ const BLOCKED_SEGMENTS = [
   '/.git',
 ];
 
-const BLOCKED_ASSET_FILENAMES = /^(image\d+|test-\d+)\.(jpe?g|png|webp|avif)$/i;
-
 function isBlockedPrivatePath(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   const withoutQuery = rawUrl.split('?')[0] ?? '';
@@ -28,13 +26,10 @@ function isBlockedPrivatePath(rawUrl: string | undefined): boolean {
     }
   }
 
-  // Block .env and .env.* except .env.example, plus private test/recipient filenames in src/assets
+  // Block .env and .env.* except .env.example
   const lastSlash = normalized.lastIndexOf('/');
   const filename = lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized;
   if ((filename === '.env' || filename.startsWith('.env.')) && filename !== '.env.example') {
-    return true;
-  }
-  if (normalized.includes('/src/assets/') && BLOCKED_ASSET_FILENAMES.test(filename)) {
     return true;
   }
 
@@ -88,10 +83,6 @@ export default defineConfig({
       deny: [
         '.local-assets',
         '**/.local-assets/**',
-        'src/assets/image*',
-        '**/src/assets/image*',
-        'src/assets/test-*',
-        '**/src/assets/test-*',
         'artifacts/private',
         '**/artifacts/private/**',
         '.env',

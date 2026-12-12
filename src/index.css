@@ -720,3 +720,92 @@ body {
     width: min(26rem, calc(100% - 1.5rem));
   }
 }
+
+/* Temporary `?diagnostics=1` Mobile WebGL Diagnostics Overlay */
+.mob-diag {
+  position: fixed;
+  top: max(0.5rem, env(safe-area-inset-top));
+  left: max(0.5rem, env(safe-area-inset-left));
+  right: max(0.5rem, env(safe-area-inset-right));
+  max-width: 28rem;
+  z-index: 40;
+  border-radius: 10px;
+  border: 1px solid rgba(224, 189, 144, 0.32);
+  background: rgba(12, 6, 18, 0.88);
+  backdrop-filter: blur(10px);
+  color: var(--color-ivory);
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  line-height: 1.35;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.mob-diag__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.55rem;
+}
+
+.mob-diag__badge {
+  color: var(--color-champagne);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.mob-diag__toggle,
+.mob-diag__btn {
+  appearance: none;
+  border: 1px solid rgba(246, 239, 230, 0.24);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--color-ivory);
+  border-radius: 6px;
+  padding: 0.16rem 0.45rem;
+  font-family: inherit;
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.mob-diag__btn--active {
+  border-color: var(--color-champagne);
+  background: rgba(224, 189, 144, 0.24);
+  color: var(--color-champagne);
+}
+
+.mob-diag__body {
+  padding: 0 0.55rem 0.5rem;
+  border-top: 1px solid rgba(246, 239, 230, 0.12);
+  max-height: 44dvh;
+  overflow-y: auto;
+}
+
+.mob-diag__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.4rem 0;
+}
+
+.mob-diag__grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(7.2rem, auto) minmax(0, 1fr);
+  gap: 0.18rem 0.5rem;
+}
+
+.mob-diag__grid dt {
+  color: var(--color-blush-muted);
+}
+
+.mob-diag__grid dd {
+  margin: 0;
+  color: var(--color-ivory);
+  text-align: right;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.mob-diag__err {
+  color: var(--color-danger);
+}

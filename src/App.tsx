@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DevDiagnosticsPanel } from './components/DevDiagnosticsPanel.tsx';
 import { ExperienceCanvas } from './components/ExperienceCanvas.tsx';
+import { MobileDiagnosticsOverlay } from './components/MobileDiagnosticsOverlay.tsx';
 import { NarrativeOverlay } from './components/NarrativeOverlay.tsx';
+import { BUNDLED_ASSET_PHOTO_URLS } from './engine/BundledPhotoUrls.ts';
 import {
   clearCachedDirectoryHandle,
   isLocalhostOrigin,
@@ -43,6 +45,18 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   rendererName: 'Initializing',
   viewportWidth: 0,
   viewportHeight: 0,
+  hardware: {
+    userAgent: '',
+    platform: '',
+    canvasBufferWidth: 0,
+    canvasBufferHeight: 0,
+    maxTextureSize: 0,
+    pointSizeMin: 1,
+    pointSizeMax: 1,
+    shaderPrecisionLabel: 'Unknown',
+    contextLossCount: 0,
+    renderErrors: [],
+  },
   timeline: {
     rawProgress: 0,
     visualProgress: 0,
@@ -118,6 +132,10 @@ export function App() {
   );
   const [controlsVisible, setControlsVisible] = useState<boolean>(false);
   const [reconnectFolderName, setReconnectFolderName] = useState<string | null>(null);
+  const [diagnosticsMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('diagnostics') === '1';
+  });
   const cachedDirHandleRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   useEffect(() => {
@@ -165,8 +183,15 @@ export function App() {
             Number.isFinite(pParam) ? pParam : inspect === 'mosaic' ? 0.92 : 0.55,
           );
         }
-        // On localhost dev, hydrate user-authorized folder handle if browser permission is already granted
-        if (isLocalhostOrigin()) {
+        const useSynthetic = params.get('synthetic') === '1';
+        if (!useSynthetic && BUNDLED_ASSET_PHOTO_URLS.length > 0) {
+          void engine.loadBundledAssetUrls(BUNDLED_ASSET_PHOTO_URLS).then(() => {
+            if (engineRef.current === engine) {
+              syncPhotoMetadata(engine);
+            }
+          });
+        } else if (isLocalhostOrigin()) {
+          // Only fall back to cached local directory handle when synthetic mode is active or no assets exist
           void (async () => {
             const handle = await loadCachedDirectoryHandle();
             if (!handle || engineRef.current !== engine) return;
@@ -427,6 +452,13 @@ export function App() {
         onUpdateFlowerInspection={handleUpdateFlowerInspection}
         onSetInspectionMode={handleSetInspectionMode}
       />
+
+      {diagnosticsMode && (
+        <MobileDiagnosticsOverlay
+          snapshot={snapshot}
+          onQualityModeChange={handleQualityModeChange}
+        />
+      )}
     </>
   );
 }

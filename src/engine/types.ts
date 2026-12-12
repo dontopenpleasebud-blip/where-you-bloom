@@ -680,12 +680,26 @@ export interface QualitySnapshot {
 
 export type WebGLStatus = 'initializing' | 'ready' | 'context-lost' | 'unavailable';
 
+export interface WebGLHardwareDiagnostics {
+  userAgent: string;
+  platform: string;
+  canvasBufferWidth: number;
+  canvasBufferHeight: number;
+  maxTextureSize: number;
+  pointSizeMin: number;
+  pointSizeMax: number;
+  shaderPrecisionLabel: string;
+  contextLossCount: number;
+  renderErrors: readonly string[];
+}
+
 export interface EngineDiagnosticsSnapshot {
   webglStatus: WebGLStatus;
   webglVersionLabel: string;
   rendererName: string;
   viewportWidth: number;
   viewportHeight: number;
+  hardware: WebGLHardwareDiagnostics;
   timeline: TimelineState;
   quality: QualitySnapshot;
   interaction: InteractionStateSnapshot;

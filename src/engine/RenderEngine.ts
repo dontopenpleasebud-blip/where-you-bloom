@@ -131,6 +131,14 @@ export class RenderEngine {
   private viewportWidth = 1;
   private viewportHeight = 1;
   private disposed = false;
+  private contextLossCount = 0;
+  private maxTextureSize = 0;
+  private pointSizeMin = 1;
+  private pointSizeMax = 1;
+  private shaderPrecisionLabel = 'Unknown';
+  private readonly renderErrors: string[] = [];
+  private readonly drawingBufferScratch = new THREE.Vector2(0, 0);
+  private glErrorCheckCounter = 0;
 
   private readonly handleWindowScroll = (): void => {
     const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
@@ -162,6 +170,8 @@ export class RenderEngine {
 
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
+    this.contextLossCount += 1;
+    this.pushRenderError(`WebGL context lost (#${this.contextLossCount})`);
     this.webglStatus = 'context-lost';
     this.isAutoPlaying = false;
     this.stopLoop();
@@ -173,6 +183,10 @@ export class RenderEngine {
   private readonly handleContextRestored = (): void => {
     if (this.disposed || !this.renderer || !this.scene) return;
     this.webglStatus = 'ready';
+    const gl = this.renderer.getContext();
+    if (gl instanceof WebGL2RenderingContext) {
+      this.detectHardwareCapabilities(gl);
+    }
     this.buildSceneObjects();
     this.syncViewportSize();
     this.lastTickMs = performance.now();
@@ -215,6 +229,19 @@ export class RenderEngine {
     const result = await this.assetManager.addLocalFiles(files, onProgress, replaceExisting);
     if (!this.disposed && result.addedCount > 0) {
       this.onCollectionMutated();
+    }
+    return result;
+  }
+
+  public async loadBundledAssetUrls(urls: readonly string[]): Promise<PhotoLoadResult> {
+    const result = await this.assetManager.loadBundledAssetUrls(urls);
+    if (!this.disposed && result.addedCount > 0) {
+      this.onCollectionMutated();
+    }
+    if (result.errors.length > 0) {
+      for (const err of result.errors) {
+        this.pushRenderError(err);
+      }
     }
     return result;
   }
@@ -434,6 +461,12 @@ export class RenderEngine {
     const atlasMb = (1024 * 1024 * 4) / (1024 * 1024);
     const texCount = info?.memory.textures ?? 1;
     const estimatedGpuMemoryMb = Number((particleMb + atlasMb + texCount * 2.2).toFixed(1));
+    if (this.renderer) {
+      this.renderer.getDrawingBufferSize(this.drawingBufferScratch);
+    } else {
+      this.drawingBufferScratch.set(0, 0);
+    }
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
 
     return {
       webglStatus: this.webglStatus,
@@ -441,6 +474,18 @@ export class RenderEngine {
       rendererName: this.rendererName,
       viewportWidth: this.viewportWidth,
       viewportHeight: this.viewportHeight,
+      hardware: {
+        userAgent: nav?.userAgent ?? 'Unknown',
+        platform: nav?.platform ?? 'Unknown',
+        canvasBufferWidth: Math.round(this.drawingBufferScratch.x),
+        canvasBufferHeight: Math.round(this.drawingBufferScratch.y),
+        maxTextureSize: this.maxTextureSize,
+        pointSizeMin: this.pointSizeMin,
+        pointSizeMax: this.pointSizeMax,
+        shaderPrecisionLabel: this.shaderPrecisionLabel,
+        contextLossCount: this.contextLossCount,
+        renderErrors: [...this.renderErrors],
+      },
       timeline: this.timeline.getState(),
       quality: this.quality.getSnapshot(),
       interaction: this.interaction
@@ -577,6 +622,7 @@ export class RenderEngine {
 
       this.webglVersionLabel = renderer.capabilities.isWebGL2 ? 'WebGL 2' : 'WebGL 1';
       this.rendererName = this.detectRendererName(testContext);
+      this.detectHardwareCapabilities(testContext);
       this.webglStatus = 'ready';
 
       this.scene = new THREE.Scene();
@@ -622,7 +668,8 @@ export class RenderEngine {
         this.startLoop();
       }
       this.emitSnapshotNow();
-    } catch {
+    } catch (err) {
+      this.pushRenderError(err instanceof Error ? err.message : 'WebGLRenderer initialization failed');
       this.webglStatus = 'unavailable';
       this.webglVersionLabel = 'Initialization Error';
       this.rendererName = 'None (Static Fallback Active)';
@@ -960,6 +1007,42 @@ export class RenderEngine {
 
     // Priority 5: project localized world ripple for scoped Photo Heart SDF or Botanical response
     this.cameraDirector.projectNdcToPlaneZ0(ndcX, ndcY, this.tapWorldPos);
+  }
+
+  private pushRenderError(message: string): void {
+    if (!message || this.renderErrors.includes(message)) return;
+    if (this.renderErrors.length >= 8) {
+      this.renderErrors.shift();
+    }
+    this.renderErrors.push(message);
+  }
+
+  private detectHardwareCapabilities(gl: WebGL2RenderingContext): void {
+    try {
+      const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (typeof maxTex === 'number' && Number.isFinite(maxTex)) {
+        this.maxTextureSize = maxTex;
+      }
+      const ptRange = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE) as
+        | Float32Array
+        | [number, number]
+        | null;
+      if (ptRange && ptRange.length >= 2) {
+        this.pointSizeMin = Number(ptRange[0]) || 1;
+        this.pointSizeMax = Number(ptRange[1]) || 1;
+      }
+      const highFmt = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+      const medFmt = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.MEDIUM_FLOAT);
+      if (highFmt && highFmt.precision > 0) {
+        this.shaderPrecisionLabel = `highp (${highFmt.precision}b)`;
+      } else if (medFmt && medFmt.precision > 0) {
+        this.shaderPrecisionLabel = `mediump (${medFmt.precision}b fallback)`;
+      } else {
+        this.shaderPrecisionLabel = 'lowp / unavailable';
+      }
+    } catch {
+      this.shaderPrecisionLabel = 'Query error';
+    }
   }
 
   private detectRendererName(gl: WebGL2RenderingContext): string {
@@ -1349,6 +1432,15 @@ export class RenderEngine {
       }
 
       this.renderer.render(this.scene, this.cameraDirector.getCamera());
+
+      this.glErrorCheckCounter += 1;
+      if (this.glErrorCheckCounter <= 10 || this.glErrorCheckCounter % 30 === 0) {
+        const gl = this.renderer.getContext();
+        const glErr = gl.getError();
+        if (glErr !== gl.NO_ERROR) {
+          this.pushRenderError(`WebGL error code: 0x${glErr.toString(16)}`);
+        }
+      }
 
       const chapterChanged =
         timelineState.activeChapterIndex !== this.lastEmittedChapterIndex;
