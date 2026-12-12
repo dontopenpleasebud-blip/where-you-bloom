@@ -2,14 +2,56 @@ export type QualityPresetId = 'conservative' | 'balanced' | 'refined';
 
 export type QualityMode = QualityPresetId | 'auto';
 
+export type ParticleRenderMode =
+  | 'adaptive-splat'
+  | 'gaussian-splat'
+  | 'instanced-quad'
+  | 'legacy-soft';
+
+export type GraphicsLabSceneId =
+  | 'typography'
+  | 'photo'
+  | 'heart-tap'
+  | 'rose'
+  | 'petals'
+  | 'atmosphere'
+  | 'celestial'
+  | 'combined';
+
+export type AtmospherePresetId =
+  | 'auto'
+  | 'botanical-crimson'
+  | 'celestial-midnight'
+  | 'photographic-stillness';
+
+export interface SubsystemBudgets {
+  maxDprMobile: number;
+  maxDprDesktop: number;
+  maxCanvasPixels: number;
+  photoParticleCount: number;
+  petalCount: number;
+  petalSegW: number;
+  petalSegL: number;
+  ambientParticleCount: number;
+  sculptureSegments: number;
+  opticalEffectsEnabled: boolean;
+  orbitPerMemoryCap: number;
+}
+
 export interface QualityPresetConfig {
   id: QualityPresetId;
   label: string;
   maxDprMobile: number;
   maxDprDesktop: number;
+  maxCanvasPixels: number;
   particleCount: number;
   ambientParticleCount: number;
   sculptureSegments: number;
+  petalCount: number;
+  petalSegW: number;
+  petalSegL: number;
+  opticalEffectsEnabled: boolean;
+  orbitPerMemoryCap: number;
   mosaicCols: number;
   mosaicRows: number;
 }
@@ -18,36 +60,74 @@ export const QUALITY_PRESETS: Record<QualityPresetId, QualityPresetConfig> = {
   conservative: {
     id: 'conservative',
     label: 'Conservative',
-    maxDprMobile: 1.25,
+    maxDprMobile: 1.5,
     maxDprDesktop: 1.5,
-    particleCount: 16000,
-    ambientParticleCount: 900,
+    maxCanvasPixels: 1_200_000,
+    particleCount: 26000,
+    ambientParticleCount: 280,
     sculptureSegments: 48,
+    petalCount: 32,
+    petalSegW: 18,
+    petalSegL: 22,
+    opticalEffectsEnabled: true,
+    orbitPerMemoryCap: 1800,
     mosaicCols: 18,
     mosaicRows: 12,
   },
   balanced: {
     id: 'balanced',
     label: 'Balanced',
-    maxDprMobile: 1.5,
+    maxDprMobile: 1.75,
     maxDprDesktop: 1.75,
-    particleCount: 34000,
-    ambientParticleCount: 1300,
+    maxCanvasPixels: 1_650_000,
+    particleCount: 38000,
+    ambientParticleCount: 680,
     sculptureSegments: 64,
+    petalCount: 38,
+    petalSegW: 22,
+    petalSegL: 26,
+    opticalEffectsEnabled: true,
+    orbitPerMemoryCap: 3200,
     mosaicCols: 26,
     mosaicRows: 18,
   },
   refined: {
     id: 'refined',
     label: 'Refined',
-    maxDprMobile: 1.5,
+    maxDprMobile: 2.0,
     maxDprDesktop: 2.0,
+    maxCanvasPixels: 2_400_000,
     particleCount: 64000,
-    ambientParticleCount: 1800,
+    ambientParticleCount: 1250,
     sculptureSegments: 80,
+    petalCount: 42,
+    petalSegW: 24,
+    petalSegL: 28,
+    opticalEffectsEnabled: true,
+    orbitPerMemoryCap: 4600,
     mosaicCols: 34,
     mosaicRows: 24,
   },
+};
+
+export interface QualityOverrideParams {
+  resolutionScale: number | null;
+  particleCount: number | null;
+  particleSizeScale: number;
+  particleRenderMode: ParticleRenderMode;
+  opticalEffectsEnabled: boolean;
+  improvedBotanicalEnabled: boolean;
+  atmosphereOverride: AtmospherePresetId;
+}
+
+export const DEFAULT_QUALITY_OVERRIDES: QualityOverrideParams = {
+  resolutionScale: null,
+  particleCount: null,
+  particleSizeScale: 1.0,
+  particleRenderMode: 'adaptive-splat',
+  opticalEffectsEnabled: true,
+  improvedBotanicalEnabled: true,
+  atmosphereOverride: 'auto',
 };
 
 export type SceneInteractionMode =
@@ -676,6 +756,8 @@ export interface QualitySnapshot {
   maxFrameTimeMs?: number;
   approxFps: number;
   sampleCount: number;
+  subsystemBudgets: SubsystemBudgets;
+  qualityReasons: readonly string[];
 }
 
 export type WebGLStatus = 'initializing' | 'ready' | 'context-lost' | 'unavailable';
@@ -683,6 +765,9 @@ export type WebGLStatus = 'initializing' | 'ready' | 'context-lost' | 'unavailab
 export interface WebGLHardwareDiagnostics {
   userAgent: string;
   platform: string;
+  buildCommit: string;
+  visualViewportWidth: number;
+  visualViewportHeight: number;
   canvasBufferWidth: number;
   canvasBufferHeight: number;
   maxTextureSize: number;
@@ -700,6 +785,9 @@ export interface EngineDiagnosticsSnapshot {
   viewportWidth: number;
   viewportHeight: number;
   hardware: WebGLHardwareDiagnostics;
+  qualityOverrides: QualityOverrideParams;
+  labEnabled: boolean;
+  labScene: GraphicsLabSceneId;
   timeline: TimelineState;
   quality: QualitySnapshot;
   interaction: InteractionStateSnapshot;

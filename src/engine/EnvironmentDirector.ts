@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp01 } from './TimelineDirector.ts';
 import type { UniverseEnvWeights } from './UniverseChoreography.ts';
 import type {
+  AtmospherePresetId,
   Gate2TuningParams,
   PaletteOverrideMode,
   PhotoPalette,
@@ -38,7 +39,8 @@ const BACKDROP_FRAGMENT_SHADER = /* glsl */ `
     float driftPhase = uTime * 0.11 * uMotionScale;
     float veil = sin(dir.x * 2.1 + driftPhase + uProgress * 2.2)
                * cos(dir.z * 1.8 - driftPhase * 0.65) * 0.5 + 0.5;
-    float horizonBand = exp(-pow((dir.y + 0.06) * 2.3, 2.0));
+    float hBand = (dir.y + 0.06) * 2.3;
+    float horizonBand = exp(-(hBand * hBand));
     float centerHalo = exp(-dot(dir.xy * vec2(0.85, 1.0), dir.xy * vec2(0.85, 1.0)) * 2.8);
 
     float edgeVignette = smoothstep(1.18, 0.25, length(dir.xy));
@@ -181,6 +183,8 @@ export interface EnvironmentUpdateInput {
   photoBlendT?: number;
   photoBeatIndex?: number;
   photoEnvOverride?: PaletteOverrideMode | null;
+  atmosphereOverride?: AtmospherePresetId;
+  opticalEffectsEnabled?: boolean;
   tuning: Gate2TuningParams;
 }
 
@@ -413,12 +417,14 @@ export class EnvironmentDirector {
 
     this.computeBlendedWorlds(input);
 
+    const optMult = input.opticalEffectsEnabled === false ? 0.35 : 1.0;
     const haloIntensity =
-      0.84 -
-      input.restingCalmness * 0.35 +
-      input.envWeights.bloom * 0.32 +
-      input.envWeights.celestial * 0.25 +
-      input.vortexEnergy * 0.24;
+      (0.84 -
+        input.restingCalmness * 0.35 +
+        input.envWeights.bloom * 0.32 +
+        input.envWeights.celestial * 0.25 +
+        input.vortexEnergy * 0.24) *
+      optMult;
     const ambientEnergy = clamp01(
       0.30 + input.vortexEnergy * 0.70 - input.restingCalmness * 0.16,
     );
@@ -486,6 +492,32 @@ export class EnvironmentDirector {
   }
 
   private computeBlendedWorlds(input: EnvironmentUpdateInput): void {
+    const atm = input.atmosphereOverride ?? 'auto';
+    if (atm === 'botanical-crimson') {
+      this.tmpZenith.set('#11030a');
+      this.tmpHorizon.set('#3b0c1f');
+      this.tmpGlow.set('#d45b76');
+      this.tmpAccDust.set('#f4cf99');
+      this.tmpBlushDust.set('#eb8aa5');
+      return;
+    }
+    if (atm === 'celestial-midnight') {
+      this.tmpZenith.set('#03081a');
+      this.tmpHorizon.set('#0d1d47');
+      this.tmpGlow.set('#689cf4');
+      this.tmpAccDust.set('#dce9ff');
+      this.tmpBlushDust.set('#8db4ff');
+      return;
+    }
+    if (atm === 'photographic-stillness') {
+      this.tmpZenith.set('#080d14');
+      this.tmpHorizon.set('#1a1f2d');
+      this.tmpGlow.set('#b89b74');
+      this.tmpAccDust.set('#f2dec2');
+      this.tmpBlushDust.set('#c4a4b4');
+      return;
+    }
+
     const mode =
       input.tuning.paletteMode === 'photo-adaptive' && input.photoEnvOverride
         ? input.photoEnvOverride

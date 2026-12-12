@@ -1,6 +1,20 @@
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { defineConfig, type Plugin } from 'vite';
+
+function resolveBuildCommit(): string {
+  if (process.env.VERCEL_GIT_COMMIT_SHA) {
+    return process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);
+  }
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim() || 'local';
+  } catch {
+    return 'local';
+  }
+}
 
 const BLOCKED_SEGMENTS = [
   '/.local-assets',
@@ -70,6 +84,10 @@ const showViteDevtools = process.env.VITE_SHOW_DEVTOOLS === 'true';
 
 // https://vite.dev/config/
 export default defineConfig({
+  define: {
+    __BUILD_COMMIT__: JSON.stringify(resolveBuildCommit()),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   // Hide Vite DevTools floating badge in clean recipient previews without bypassing auth checks.
   devtools: showViteDevtools ? { apply: 'serve' } : false,
   plugins: [react(), privateAssetGuardPlugin()],

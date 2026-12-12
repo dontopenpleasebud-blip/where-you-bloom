@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DevDiagnosticsPanel } from './components/DevDiagnosticsPanel.tsx';
 import { ExperienceCanvas } from './components/ExperienceCanvas.tsx';
+import { GraphicsLabOverlay } from './components/GraphicsLabOverlay.tsx';
 import { MobileDiagnosticsOverlay } from './components/MobileDiagnosticsOverlay.tsx';
 import { NarrativeOverlay } from './components/NarrativeOverlay.tsx';
 import { BUNDLED_ASSET_PHOTO_URLS } from './engine/BundledPhotoUrls.ts';
@@ -14,14 +15,18 @@ import type { RenderEngine } from './engine/RenderEngine.ts';
 import {
   DEFAULT_FLOWER_INSPECTION_STATE,
   DEFAULT_GATE2_TUNING,
+  DEFAULT_QUALITY_OVERRIDES,
   GATE4_CHAPTERS,
+  QUALITY_PRESETS,
   type EngineDiagnosticsSnapshot,
   type FlowerInspectionState,
   type Gate2TuningParams,
+  type GraphicsLabSceneId,
   type InspectionMode,
   type PaletteOverrideMode,
   type PhotoMetadata,
   type QualityMode,
+  type QualityOverrideParams,
 } from './engine/types.ts';
 
 function getSystemReducedMotion(): boolean {
@@ -39,6 +44,17 @@ const VALID_INSPECT_MODES = new Set<InspectionMode>([
   'ribbon',
 ]);
 
+const VALID_LAB_SCENES = new Set<GraphicsLabSceneId>([
+  'typography',
+  'photo',
+  'heart-tap',
+  'rose',
+  'petals',
+  'atmosphere',
+  'celestial',
+  'combined',
+]);
+
 const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   webglStatus: 'initializing',
   webglVersionLabel: 'WebGL 2',
@@ -48,6 +64,9 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   hardware: {
     userAgent: '',
     platform: '',
+    buildCommit: 'local',
+    visualViewportWidth: 0,
+    visualViewportHeight: 0,
     canvasBufferWidth: 0,
     canvasBufferHeight: 0,
     maxTextureSize: 0,
@@ -57,6 +76,9 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
     contextLossCount: 0,
     renderErrors: [],
   },
+  qualityOverrides: { ...DEFAULT_QUALITY_OVERRIDES },
+  labEnabled: false,
+  labScene: 'photo',
   timeline: {
     rawProgress: 0,
     visualProgress: 0,
@@ -70,16 +92,30 @@ const INITIAL_SNAPSHOT: EngineDiagnosticsSnapshot = {
   },
   quality: {
     mode: 'auto',
-    activePreset: 'conservative',
+    activePreset: 'balanced',
     dpr: 1,
     rawDpr: 1,
-    particleCount: 16000,
-    ambientParticleCount: 900,
+    particleCount: QUALITY_PRESETS.balanced.particleCount,
+    ambientParticleCount: QUALITY_PRESETS.balanced.ambientParticleCount,
     medianFrameTimeMs: 0,
     p95FrameTimeMs: 0,
     maxFrameTimeMs: 0,
     approxFps: 0,
     sampleCount: 0,
+    subsystemBudgets: {
+      maxDprMobile: QUALITY_PRESETS.balanced.maxDprMobile,
+      maxDprDesktop: QUALITY_PRESETS.balanced.maxDprDesktop,
+      maxCanvasPixels: QUALITY_PRESETS.balanced.maxCanvasPixels,
+      photoParticleCount: QUALITY_PRESETS.balanced.particleCount,
+      petalCount: QUALITY_PRESETS.balanced.petalCount,
+      petalSegW: QUALITY_PRESETS.balanced.petalSegW,
+      petalSegL: QUALITY_PRESETS.balanced.petalSegL,
+      ambientParticleCount: QUALITY_PRESETS.balanced.ambientParticleCount,
+      sculptureSegments: QUALITY_PRESETS.balanced.sculptureSegments,
+      opticalEffectsEnabled: QUALITY_PRESETS.balanced.opticalEffectsEnabled,
+      orbitPerMemoryCap: QUALITY_PRESETS.balanced.orbitPerMemoryCap,
+    },
+    qualityReasons: [],
   },
   interaction: {
     confirmedTapCount: 0,
@@ -175,6 +211,14 @@ export function App() {
       syncPhotoMetadata(engine);
       if (engine && typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
+        const labParam = params.get('lab');
+        const sceneParam = params.get('scene') as GraphicsLabSceneId | null;
+        if (labParam === 'graphics') {
+          engine.setLabMode(
+            true,
+            sceneParam && VALID_LAB_SCENES.has(sceneParam) ? sceneParam : 'photo',
+          );
+        }
         const inspect = params.get('inspect') as InspectionMode | null;
         if (inspect && VALID_INSPECT_MODES.has(inspect)) {
           const pParam = Number(params.get('p'));
@@ -259,6 +303,27 @@ export function App() {
 
   const handleQualityModeChange = useCallback((mode: QualityMode) => {
     engineRef.current?.setQualityMode(mode);
+  }, []);
+
+  const handleQualityOverridesChange = useCallback(
+    (patch: Partial<QualityOverrideParams>) => {
+      engineRef.current?.setQualityOverrides(patch);
+    },
+    [],
+  );
+
+  const handleLabSceneChange = useCallback((scene: GraphicsLabSceneId) => {
+    engineRef.current?.setLabMode(true, scene);
+  }, []);
+
+  const handleToggleLab = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setLabMode(!snapshot.labEnabled);
+  }, [snapshot.labEnabled]);
+
+  const handleLabCamera = useCallback((az: number, el: number, dist: number) => {
+    engineRef.current?.setLabCamera(az, el, dist);
   }, []);
 
   const handleAddLocalFiles = useCallback(
@@ -413,6 +478,7 @@ export function App() {
         isAutoPlaying={snapshot.isAutoPlaying}
         controlsVisible={controlsVisible}
         inspectionMode={snapshot.inspectionMode}
+        labEnabled={snapshot.labEnabled}
         onToggleReducedMotion={handleToggleReducedMotion}
         onToggleControls={handleToggleControls}
         onToggleAutoPlay={handleToggleAutoPlay}
@@ -457,6 +523,18 @@ export function App() {
         <MobileDiagnosticsOverlay
           snapshot={snapshot}
           onQualityModeChange={handleQualityModeChange}
+          onOverridesChange={handleQualityOverridesChange}
+          onOpenLab={handleToggleLab}
+        />
+      )}
+
+      {snapshot.labEnabled && (
+        <GraphicsLabOverlay
+          snapshot={snapshot}
+          onSelectScene={handleLabSceneChange}
+          onOverridesChange={handleQualityOverridesChange}
+          onCameraAngle={handleLabCamera}
+          onExitLab={() => engineRef.current?.setLabMode(false)}
         />
       )}
     </>

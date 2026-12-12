@@ -303,12 +303,12 @@ export function evaluateUniverseChoreography(
     particleMode = 'photo-to-bud';
     interactionMode = 'botanical';
   } else if (p < 0.858) {
-    // 16..18: Living Rose Bloom -> Macro -> Detached Petals Vortex
+    // 16..18: Living Rose Bloom -> Macro -> Detached Petals Vortex (solid geometry owns center cleanly; sparse dust ambient)
     srcFormationKey = 'rosebud';
     dstFormationKey = 'detached-petals';
     particleLocalT = smoothstep(0.822, 0.854, p);
     particleMode = 'petals-to-photo';
-    particleAmbientMix = 1 - smoothstep(0.820, 0.850, p);
+    particleAmbientMix = 0.88 + 0.12 * smoothstep(0.820, 0.850, p);
     interactionMode = 'botanical';
   } else if (p < 0.946) {
     // 19..20: Sacred Blush Lotus -> Celestial Star Flower (GPU solid evolution!)
@@ -359,11 +359,11 @@ export function evaluateUniverseChoreography(
   const celestialMorph = smoothstep(0.902, 0.940, p);
   const flowerFormMorph = lotusMorph + celestialMorph;
 
-  // Hide background particle surface cleanly once solid botanical geometry owns center
+  // Fade out particle surface completely once solid botanical geometry owns center (no stipple sheets over solid petals)
   const solidFlowerMask = smoothstep(0.734, 0.746, p);
   const hideForObjects = Math.max(
     sharpPhotoOpacity * 0.85,
-    solidFlowerMask * (0.97 - separationProgress * 0.14),
+    solidFlowerMask * (0.98 - separationProgress * 0.05),
   );
   const particleVisibility = clamp01(1 - hideForObjects);
 

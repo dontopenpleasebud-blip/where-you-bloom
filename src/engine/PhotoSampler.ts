@@ -163,14 +163,16 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
       row === rows - 1 ? Math.max(1, count - (rows - 1) * cols) : cols;
     const rowInvCols = 1 / itemsInRow;
 
-    // Slight deterministic jitter keeps grids organic without losing uniform coverage.
-    const jitterU = (rand() - 0.5) * 0.72 * rowInvCols;
-    const jitterV = (rand() - 0.5) * 0.72 * invRows;
+    // Low-discrepancy stratified jitter reduces Moiré bands while keeping tight portrait solidity
+    const r2u = ((i * 0.7548776662) % 1) - 0.5;
+    const r2v = ((i * 0.5698402909) % 1) - 0.5;
+    const jitterU = (r2u * 0.65 + (rand() - 0.5) * 0.35) * 0.48 * rowInvCols;
+    const jitterV = (r2v * 0.65 + (rand() - 0.5) * 0.35) * 0.48 * invRows;
 
     let u = Math.max(0.001, Math.min(0.999, (col + 0.5) * rowInvCols + jitterU));
     let vTopDown = Math.max(0.001, Math.min(0.999, (row + 0.5) * invRows + jitterV));
 
-    // Local gradient estimation nudges particles gently toward fine facial/subject edges.
+    // Edge-aware gradient pull concentrates particles sharply along facial & silhouette boundaries
     const px = Math.round(u * (width - 1));
     const py = Math.round(vTopDown * (height - 1));
     const lLeft = sampleLuminance(input.pixels, width, height, px - 1, py);
@@ -179,11 +181,11 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
     const lDown = sampleLuminance(input.pixels, width, height, px, py + 1);
     const gx = lRight - lLeft;
     const gy = lDown - lUp;
-    const edgeMag = Math.min(1, Math.hypot(gx, gy) * 2.4);
+    const edgeMag = Math.min(1, Math.hypot(gx, gy) * 2.6);
 
-    if (edgeMag > 0.14) {
-      u = Math.max(0.001, Math.min(0.999, u + gx * invCols * 0.25));
-      vTopDown = Math.max(0.001, Math.min(0.999, vTopDown + gy * invRows * 0.25));
+    if (edgeMag > 0.08) {
+      u = Math.max(0.001, Math.min(0.999, u + gx * invCols * 0.38));
+      vTopDown = Math.max(0.001, Math.min(0.999, vTopDown + gy * invRows * 0.38));
     }
 
     const [sr, sg, sb] = sampleBilinearSrgb(input.pixels, width, height, u, vTopDown);
@@ -195,8 +197,8 @@ export function samplePhotoToParticles(input: SamplePhotoInput): SampledPhotoDat
     // Image top (vTopDown = 0) maps to +planeHeight/2; left (u = 0) maps to -planeWidth/2.
     const worldX = (u - 0.5) * planeWidth;
     const worldY = (0.5 - vTopDown) * planeHeight;
-    // Subtle seeded z relief prevents flat-card artifacts during angled camera transitions.
-    const worldZ = (rand() - 0.5) * 0.014 + (lum - 0.5) * 0.012;
+    // Tight micro-relief preserves crisp facial cohesion at front rest while separating smoothly in 3D morphs
+    const worldZ = (rand() - 0.5) * 0.008 + (lum - 0.5) * 0.008;
 
     const i3 = outIdx * 3;
     positions[i3] = worldX;

@@ -82,13 +82,13 @@ function rasterizeLinesBrowser(
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#ffffff';
 
-  const topY = lines.length >= 2 ? (hasRecipient ? 0.30 : 0.37) : 0.44;
-  const primarySize = isNarrow ? 116 : 128;
+  const topY = lines.length >= 2 ? (hasRecipient ? 0.30 : 0.38) : 0.45;
+  const primarySize = isNarrow ? 124 : 132;
   ctx.font = `italic 600 ${primarySize}px Georgia, "Cormorant Garamond", "Times New Roman", serif`;
   ctx.fillText(lines[0] ?? 'Happy', canvasW * 0.5, canvasH * topY);
 
   if (lines[1]) {
-    const secondY = hasRecipient ? 0.57 : 0.68;
+    const secondY = hasRecipient ? 0.56 : 0.67;
     ctx.font = `600 ${Math.round(primarySize * 0.96)}px Georgia, "Cormorant Garamond", "Times New Roman", serif`;
     ctx.fillText(lines[1], canvasW * 0.5, canvasH * secondY);
   }
@@ -124,7 +124,7 @@ function rasterizeLinesBrowser(
     }
   }
 
-  const spanW = isNarrow ? 2.15 : 3.35;
+  const spanW = isNarrow ? 2.28 : 3.35;
   const spanH = (spanW * canvasH) / canvasW;
   return points.length > 0 ? { points, spanW, spanH } : null;
 }

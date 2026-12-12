@@ -52,6 +52,16 @@ export class CameraDirector {
     return this.camera;
   }
 
+  public computePhotoScreenHeightPx(
+    planeHeight: number,
+    viewportHeightPx: number,
+  ): number {
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const dist = Math.max(0.8, this.camera.position.distanceTo(this.lookAtTarget));
+    const worldVisibleH = 2 * dist * Math.tan(vFovRad * 0.5);
+    return Math.max(120, (planeHeight / Math.max(0.2, worldVisibleH)) * Math.max(1, viewportHeightPx));
+  }
+
   public resize(width: number, height: number): void {
     const safeWidth = Math.max(1, width);
     const safeHeight = Math.max(1, height);

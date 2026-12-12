@@ -83,22 +83,30 @@ export class FlowerEngine {
   private readonly heartMaterial: THREE.MeshStandardMaterial;
   private readonly heartMesh: THREE.Mesh;
 
+  private readonly stamenGeometry: THREE.CylinderGeometry;
+  private readonly stamenMaterial: THREE.MeshStandardMaterial;
+  private readonly stamenMesh: THREE.InstancedMesh;
+
+  private readonly haloTexture: THREE.CanvasTexture | null;
+  private readonly haloMaterial: THREE.SpriteMaterial;
+  private readonly haloSprite: THREE.Sprite;
+
   private currentPetalCount: number;
   private disposed = false;
 
   constructor(initialCount = DEFAULT_BOTANICAL_CONFIG.petalCount) {
     this.currentPetalCount = initialCount;
     this.sharedPetalGeometry = createSharedPetalBufferGeometry({
-      widthSegments: 24,
-      lengthSegments: 26,
+      widthSegments: 26,
+      lengthSegments: 30,
     });
 
     this.foliageMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#395637'),
-      emissive: new THREE.Color('#0c170b'),
-      emissiveIntensity: 0.45,
-      roughness: 0.55,
-      metalness: 0.04,
+      color: new THREE.Color('#537949'),
+      emissive: new THREE.Color('#1a2c15'),
+      emissiveIntensity: 0.62,
+      roughness: 0.46,
+      metalness: 0.05,
       side: THREE.DoubleSide,
     });
 
@@ -155,17 +163,54 @@ export class FlowerEngine {
       this.root.add(leaf);
     }
 
-    // 5. Warm soft stamen center nestled inside innermost bud whorl
+    // 5. Warm soft stamen center + 24 curved filaments + delicate optical core halo
     this.heartGeometry = new THREE.SphereGeometry(0.085, 16, 12);
     this.heartMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color('#dba67e'),
-      emissive: new THREE.Color('#5a2634'),
-      emissiveIntensity: 0.45,
-      roughness: 0.45,
+      color: new THREE.Color('#e6b788'),
+      emissive: new THREE.Color('#6f3042'),
+      emissiveIntensity: 0.62,
+      roughness: 0.38,
     });
     this.heartMesh = new THREE.Mesh(this.heartGeometry, this.heartMaterial);
     this.heartMesh.position.set(0, 0.02, 0);
     this.headGroup.add(this.heartMesh);
+
+    this.stamenGeometry = new THREE.CylinderGeometry(0.004, 0.009, 0.24, 6);
+    this.stamenGeometry.translate(0, 0.12, 0);
+    this.stamenMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#f7dfad'),
+      emissive: new THREE.Color('#d29556'),
+      emissiveIntensity: 0.78,
+      roughness: 0.32,
+    });
+    const stamenCount = 24;
+    this.stamenMesh = new THREE.InstancedMesh(this.stamenGeometry, this.stamenMaterial, stamenCount);
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < stamenCount; i++) {
+      const a = (i / stamenCount) * Math.PI * 2 + (i % 2) * 0.14;
+      const ring = i % 2 === 0 ? 0.065 : 0.105;
+      dummy.position.set(Math.cos(a) * ring, 0.01, Math.sin(a) * ring);
+      dummy.rotation.set(0, -a, 0.28 + (i % 3) * 0.11);
+      dummy.scale.setScalar(0.85 + (i % 3) * 0.14);
+      dummy.updateMatrix();
+      this.stamenMesh.setMatrixAt(i, dummy.matrix);
+    }
+    this.stamenMesh.instanceMatrix.needsUpdate = true;
+    this.headGroup.add(this.stamenMesh);
+
+    this.haloTexture = this.createRadialHaloTexture();
+    this.haloMaterial = new THREE.SpriteMaterial({
+      map: this.haloTexture,
+      color: new THREE.Color('#ffdcb8'),
+      transparent: true,
+      opacity: 0.45,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.haloSprite = new THREE.Sprite(this.haloMaterial);
+    this.haloSprite.position.set(0, 0.18, 0);
+    this.haloSprite.scale.set(1.35, 1.35, 1);
+    this.headGroup.add(this.haloSprite);
 
     // 6. Instanced rose petals
     this.rebuildPetalInstances(this.currentPetalCount);
@@ -207,6 +252,8 @@ export class FlowerEngine {
     scale?: number;
     celestialShift: number;
     formMorph?: number;
+    improvedBotanical?: boolean;
+    opticalEffectsEnabled?: boolean;
     tapStrength: number;
     tapWorldPos: THREE.Vector3;
     lighting?: {
@@ -265,7 +312,12 @@ export class FlowerEngine {
     const showFoliage = foliageAlpha > 0.02;
     this.stemMesh.visible = showFoliage;
     this.calyxMesh.visible = showFoliage;
-    this.heartMesh.visible = heartAlpha > 0.02 && bloom > 0.12;
+    const showCenter = heartAlpha > 0.02 && bloom > 0.12;
+    this.heartMesh.visible = showCenter;
+    const useImproved = params.improvedBotanical ?? true;
+    this.stamenMesh.visible = showCenter && useImproved;
+    const opticalOn = params.opticalEffectsEnabled ?? true;
+    this.haloSprite.visible = useImproved && opticalOn && alpha > 0.05 && sep < 0.45;
     for (const s of this.sepalPivots) s.visible = showFoliage;
     for (const l of this.leafMeshes) l.visible = showFoliage;
 
@@ -273,6 +325,8 @@ export class FlowerEngine {
     this.foliageMaterial.opacity = foliageAlpha;
     this.heartMaterial.transparent = heartAlpha < 0.99;
     this.heartMaterial.opacity = heartAlpha;
+    this.stamenMaterial.transparent = heartAlpha < 0.99;
+    this.stamenMaterial.opacity = heartAlpha;
 
     // Disable depthWrite while fading or detaching so translucent floating petals
     // never carve background-colored silhouettes out of particles behind them.
@@ -304,10 +358,16 @@ export class FlowerEngine {
     u.uOpacity.value = alpha;
     u.uCelestialShift.value = clamp(params.celestialShift, 0, 1);
     u.uFormMorph.value = formMorph;
+    u.uImprovedBotanical.value = useImproved ? 1.0 : 0.0;
     const celHeartT = smoothstep(0.6, 1.6, formMorph);
-    this.heartMaterial.color.set('#dba67e').lerp(new THREE.Color('#c8e2ff'), celHeartT);
-    this.heartMaterial.emissive.set('#5a2634').lerp(new THREE.Color('#7db4ff'), celHeartT);
-    this.heartMaterial.emissiveIntensity = 0.45 + Math.max(0, formMorph - 0.5) * 1.15;
+    this.heartMaterial.color.set('#e6b788').lerp(new THREE.Color('#c8e2ff'), celHeartT);
+    this.heartMaterial.emissive.set('#6f3042').lerp(new THREE.Color('#7db4ff'), celHeartT);
+    this.heartMaterial.emissiveIntensity = 0.55 + Math.max(0, formMorph - 0.5) * 1.15;
+    this.stamenMaterial.color.set('#f7dfad').lerp(new THREE.Color('#dbeeff'), celHeartT);
+    this.stamenMaterial.emissive.set('#d29556').lerp(new THREE.Color('#86baff'), celHeartT);
+    this.haloMaterial.color.set('#ffb8cf').lerp(new THREE.Color('#8bc2ff'), celHeartT);
+    this.haloMaterial.opacity =
+      alpha * (0.20 + Math.max(0, formMorph) * 0.22) * (1 - sep * 0.8);
 
     if (params.lighting) {
       u.uKeyLightDir.value.copy(params.lighting.keyDir);
@@ -361,9 +421,32 @@ export class FlowerEngine {
     this.sepalGeometry.dispose();
     this.leafGeometry.dispose();
     this.heartGeometry.dispose();
+    this.stamenGeometry.dispose();
     this.foliageMaterial.dispose();
     this.heartMaterial.dispose();
+    this.stamenMaterial.dispose();
+    this.haloMaterial.dispose();
+    this.haloTexture?.dispose();
     this.root.clear();
+  }
+
+  private createRadialHaloTexture(): THREE.CanvasTexture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+    g.addColorStop(0.32, 'rgba(255, 225, 240, 0.36)');
+    g.addColorStop(0.7, 'rgba(210, 180, 255, 0.08)');
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   private rebuildPetalInstances(count: number): void {

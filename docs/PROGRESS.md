@@ -243,6 +243,25 @@
 - **User approval:** pending
 - **Next gate (do not start without approval):** Gate 5 (Enchanted Garden, Cake & Personal Finale)
 
+## Critical Mobile Graphics Quality Audit (paused features; awaiting user phone `?diagnostics=1` verification)
+- **Date & audited commit (`HEAD`):** 2026-12-12; audited commit `83cd5b7` (no new commit created; local uncommitted audit diagnostics + direct `src/assets/` loader changes only).
+- **Scope and files changed:**
+  - Created [`MOBILE_GRAPHICS_AUDIT.md`](MOBILE_GRAPHICS_AUDIT.md) documenting confirmed root causes, dev-vs-preview comparison, privacy findings, and a 3-phase recovery plan.
+  - Created [`BundledPhotoUrls.ts`](../src/engine/BundledPhotoUrls.ts) (`import.meta.glob` over `../assets/image*.{jpg,jpeg,png,webp,avif}` sorted numerically) and wired [`AssetManager.ts`](../src/engine/AssetManager.ts) (`loadBundledAssetUrls`), [`RenderEngine.ts`](../src/engine/RenderEngine.ts), and [`App.tsx`](../src/App.tsx) so default startup loads real `src/assets/image01..07.jpg` locally unless `?synthetic=1` is passed for non-private testing/screenshots.
+  - Updated [`vite.config.ts`](../vite.config.ts) to allow Vite asset bundling/serving of `src/assets/image*` while preserving HTTP `403` & `fs.deny` protection on `.local-assets/`, `artifacts/private/`, `.env*`, and `.git/`.
+  - Implemented temporary `?diagnostics=1` production-safe mobile HUD via [`MobileDiagnosticsOverlay.tsx`](../src/components/MobileDiagnosticsOverlay.tsx), [`types.ts`](../src/engine/types.ts) (`WebGLHardwareDiagnostics`), [`RenderEngine.ts`](../src/engine/RenderEngine.ts) (`MAX_TEXTURE_SIZE`, `ALIASED_POINT_SIZE_RANGE`, fragment `highp` check, live `getDrawingBufferSize`, `gl.getError()` tracking, context loss counter), and [`index.css`](../src/index.css).
+- **Key audit findings (see `MOBILE_GRAPHICS_AUDIT.md` for line-level evidence):**
+  1. **Missing photos on Vercel (`83cd5b7`):** Zero images were tracked in Git (`git ls-files src/assets .local-assets` empty), causing deployed Vercel builds to render `SyntheticPhotos.ts` shapes. Now wired to `src/assets/image01..07.jpg` (privacy warning: `vite build` bundles `~43 MB` of `image*.jpg` into `dist/assets/`).
+  2. **Adaptive Quality Collapse (`Confirmed`):** Single `100.0 ms` CPU formation-sampling jump while maintaining `16.7 ms` (`60 FPS`) median frame time pushed rolling `P95` to `67.5–100.0 ms` and downgraded `QualityManager` from `refined (64,000 pts)` down to `conservative (16,000 pts)` (`maxDprMobile = 1.25×`).
+  3. **GLSL ES Portability & Shading (`Confirmed` / `Suspected` on phone):** Unclamped `pow(0.0, y)` and `atan(0.0, 0.0)` in `PetalMaterial.ts` & `ParticleEngine.ts`, tone-mapping mismatch (`ParticleEngine` omits `#include <tonemapping_fragment>`), lotus tip crunching, and coarse `16k` point coverage (`vSoftness = 0.32`).
+- **Commands & actual results:**
+  - `npm test` → **passed (`45/45` tests across `14` suites, `0` failures)**.
+  - `npm run lint` → **passed (`0` errors)**.
+  - `npm run build` → **passed (`60` modules, `dist/assets/index-DE0ZHABZ.js` `1,007.32 kB` / gzip `272.43 kB`, plus 7 bundled `dist/assets/image*.jpg` assets totaling `~43 MB`)**.
+  - **Chromium `390×844` Dev (`:5174`) vs Preview (`:4173`) check (`?synthetic=1&diagnostics=1`):** Both rendered WebGL 2 on `ANGLE (AMD, AMD Radeon(TM) 610M, D3D11)` with `0` console/WebGL errors, `Draw Buffer: 380 × 844 px`, `MAX_TEXTURE_SIZE: 16384px`, `Pt [1–1024]`, `highp (23b)`, `HTTP 403` on `.local-assets/`, and `7` bundled `/assets/image*` fetches on clean preview `/`.
+- **Untested / Pending:** Physical smartphone hardware verification using `?diagnostics=1` and user visual approval of the recovery plan before implementing Phase 1–3 fixes.
+- **User approval:** pending (recovery plan ready for review)
+
 ## Required checkpoint entry template
 - Gate, date and commit / rollback reference:
 - Scope and files changed:

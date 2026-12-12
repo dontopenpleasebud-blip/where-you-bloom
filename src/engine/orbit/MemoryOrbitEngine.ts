@@ -29,12 +29,13 @@ const ORBIT_VERTEX_SHADER = /* glsl */ `
     float frontness = clamp(0.5 + 0.5 * cos(theta - 1.5707963), 0.0, 1.0);
     bool isSelected = uFocusedSlot >= -0.5 && abs(slot - uFocusedSlot) < 0.25;
 
-    float radiusX = (2.40 + 0.25 * sin(slot * 1.9)) * uNarrowSpread;
-    float radiusZ = 1.50;
+    float radiusX = (2.48 + 0.24 * sin(slot * 1.9)) * uNarrowSpread;
+    float radiusZ = 1.60;
+    float radialLiftY = (mod(slot, 2.0) < 0.5 ? 1.0 : -1.0) * (0.28 + 0.22 * frontness);
     vec3 slotCenter = vec3(
       cos(theta) * radiusX,
-      sin(theta * 2.0 + slot * 1.3) * 0.34 + (mod(slot, 2.0) - 0.5) * 0.26 + 0.22,
-      sin(theta) * radiusZ - 0.55
+      sin(theta * 2.0 + slot * 1.3) * 0.24 + radialLiftY + 0.16,
+      sin(theta) * radiusZ - 0.72
     );
 
     if (isSelected) {
@@ -65,7 +66,7 @@ const ORBIT_VERTEX_SHADER = /* glsl */ `
     float sizePx = (isSelected ? 4.8 : mix(3.2, 4.6, frontness)) * uPixelRatio * depthScale;
     gl_PointSize = clamp(sizePx, 1.2, 16.0);
 
-    float slotAlpha = isSelected ? 0.98 : mix(0.24, 0.92, pow(frontness, 1.15));
+    float slotAlpha = isSelected ? 0.98 : mix(0.24, 0.92, pow(max(frontness, 0.0001), 1.15));
     vColor = aColor;
     vAlpha = clamp(uOpacity * smoothstep(0.02, 0.35, uEmergence) * slotAlpha, 0.0, 0.98);
   }
@@ -108,12 +109,14 @@ export function computeOrbitSlotCenter(
   const narrowSpread = aspect < 1 ? Math.max(0.56, Math.min(1, aspect + 0.14)) : 1.0;
   const baseAngle = (slot / ORBIT_SLOT_COUNT) * Math.PI * 2 + 0.35;
   const theta = baseAngle + elapsedSeconds * 0.12 * motionScale;
-  const radiusX = (2.40 + 0.25 * Math.sin(slot * 1.9)) * narrowSpread;
-  const radiusZ = 1.50;
+  const radiusX = (2.48 + 0.24 * Math.sin(slot * 1.9)) * narrowSpread;
+  const radiusZ = 1.60;
+  const frontness = Math.max(0, Math.min(1, 0.5 + 0.5 * Math.cos(theta - Math.PI * 0.5)));
+  const radialLiftY = (slot % 2 === 0 ? 1 : -1) * (0.28 + 0.22 * frontness);
   return new THREE.Vector3(
     Math.cos(theta) * radiusX,
-    Math.sin(theta * 2.0 + slot * 1.3) * 0.34 + ((slot % 2) - 0.5) * 0.26 + 0.22,
-    Math.sin(theta) * radiusZ - 0.55,
+    Math.sin(theta * 2.0 + slot * 1.3) * 0.24 + radialLiftY + 0.16,
+    Math.sin(theta) * radiusZ - 0.72,
   );
 }
 

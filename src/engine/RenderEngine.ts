@@ -38,16 +38,19 @@ import {
 import {
   DEFAULT_FLOWER_INSPECTION_STATE,
   DEFAULT_GATE2_TUNING,
+  DEFAULT_QUALITY_OVERRIDES,
   QUALITY_PRESETS,
   type EngineDiagnosticsSnapshot,
   type FlowerInspectionState,
   type FocusedPhotoState,
   type Gate2TuningParams,
   type GestureDecision,
+  type GraphicsLabSceneId,
   type InspectionMode,
   type PaletteOverrideMode,
   type PhotoMetadata,
   type QualityMode,
+  type QualityOverrideParams,
   type WebGLStatus,
 } from './types.ts';
 
@@ -108,6 +111,14 @@ export class RenderEngine {
   private inspectionMode: InspectionMode = 'none';
   private inspectionProgress = 0.5;
   private focusedPhoto: FocusedPhotoState | null = null;
+  private labEnabled = false;
+  private labScene: GraphicsLabSceneId = 'photo';
+  private qualityOverrides: QualityOverrideParams = { ...DEFAULT_QUALITY_OVERRIDES };
+  private labCameraAzimuthDeg = 20;
+  private labCameraElevationDeg = 22;
+  private labCameraDistance = 0;
+  private idleWarmupTimerId: number | null = null;
+  private idleWarmupIndex = 1;
 
   private currentChoreography: UniverseChoreographyState = evaluateUniverseChoreography(0);
   private readonly tapWorldPos = new THREE.Vector3(0, 0, 0);
@@ -200,7 +211,7 @@ export class RenderEngine {
       reducedMotion: options.reducedMotion ?? false,
     });
     this.quality = new QualityManager({
-      initialPreset: 'conservative',
+      initialPreset: 'balanced',
       mode: options.initialQualityMode ?? 'auto',
     });
     this.cameraDirector = new CameraDirector();
@@ -335,6 +346,37 @@ export class RenderEngine {
     this.emitSnapshotNow();
   }
 
+  public setLabMode(enabled: boolean, scene?: GraphicsLabSceneId): void {
+    this.labEnabled = enabled;
+    if (scene) {
+      this.labScene = scene;
+      this.inspectionMode = 'none';
+    }
+    this.emitSnapshotNow();
+  }
+
+  public setLabCamera(azimuthDeg: number, elevationDeg: number, distance: number): void {
+    this.labCameraAzimuthDeg = azimuthDeg;
+    this.labCameraElevationDeg = elevationDeg;
+    this.labCameraDistance = distance;
+  }
+
+  public setQualityOverrides(patch: Partial<QualityOverrideParams>): void {
+    this.qualityOverrides = { ...this.qualityOverrides, ...patch };
+    this.quality.setOverrides({
+      resolutionScale: this.qualityOverrides.resolutionScale,
+      particleCount: this.qualityOverrides.particleCount,
+      opticalEffectsEnabled: this.qualityOverrides.opticalEffectsEnabled,
+    });
+    if (patch.particleRenderMode !== undefined) {
+      this.particleEngine?.setRenderMode(patch.particleRenderMode);
+    }
+    const budgets = this.quality.getSubsystemBudgets();
+    this.particleEngine?.setActiveParticleCount(budgets.photoParticleCount);
+    this.syncViewportSize();
+    this.emitSnapshotNow();
+  }
+
   public updateFlowerInspection(patch: Partial<FlowerInspectionState>): void {
     const nextEnabled =
       typeof patch.enabled === 'boolean' ? patch.enabled : this.flowerInspection.enabled;
@@ -407,10 +449,8 @@ export class RenderEngine {
   }
 
   public setQualityMode(mode: QualityMode): void {
-    const changed = this.quality.setMode(mode, performance.now());
-    if (changed) {
-      this.applyQualityChangesSafely();
-    }
+    this.quality.setMode(mode, performance.now());
+    this.applyQualityChangesSafely();
     this.emitSnapshotNow();
   }
 
@@ -467,6 +507,9 @@ export class RenderEngine {
       this.drawingBufferScratch.set(0, 0);
     }
     const nav = typeof navigator !== 'undefined' ? navigator : null;
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const buildCommit =
+      typeof __BUILD_COMMIT__ !== 'undefined' ? __BUILD_COMMIT__ : 'local';
 
     return {
       webglStatus: this.webglStatus,
@@ -477,6 +520,9 @@ export class RenderEngine {
       hardware: {
         userAgent: nav?.userAgent ?? 'Unknown',
         platform: nav?.platform ?? 'Unknown',
+        buildCommit,
+        visualViewportWidth: Math.round(vv?.width ?? this.viewportWidth),
+        visualViewportHeight: Math.round(vv?.height ?? this.viewportHeight),
         canvasBufferWidth: Math.round(this.drawingBufferScratch.x),
         canvasBufferHeight: Math.round(this.drawingBufferScratch.y),
         maxTextureSize: this.maxTextureSize,
@@ -486,6 +532,9 @@ export class RenderEngine {
         contextLossCount: this.contextLossCount,
         renderErrors: [...this.renderErrors],
       },
+      qualityOverrides: { ...this.qualityOverrides },
+      labEnabled: this.labEnabled,
+      labScene: this.labScene,
       timeline: this.timeline.getState(),
       quality: this.quality.getSnapshot(),
       interaction: this.interaction
@@ -541,6 +590,10 @@ export class RenderEngine {
     this.disposed = true;
 
     this.stopLoop();
+    if (this.idleWarmupTimerId !== null) {
+      window.clearTimeout(this.idleWarmupTimerId);
+      this.idleWarmupTimerId = null;
+    }
 
     window.removeEventListener('scroll', this.handleWindowScroll);
     window.removeEventListener('resize', this.handleWindowResize);
@@ -667,6 +720,7 @@ export class RenderEngine {
       if (!document.hidden) {
         this.startLoop();
       }
+      this.scheduleIdleWarmup();
       this.emitSnapshotNow();
     } catch (err) {
       this.pushRenderError(err instanceof Error ? err.message : 'WebGLRenderer initialization failed');
@@ -696,12 +750,14 @@ export class RenderEngine {
     this.ensureBotanicalFormations();
 
     const firstPhoto = this.getOrCreateFormation('photo:0');
+    const budgets = this.quality.getSubsystemBudgets();
     this.particleEngine = new ParticleEngine(
       PARTICLE_BUFFER_CAPACITY,
       firstPhoto,
       firstPhoto,
     );
-    this.particleEngine.setActiveParticleCount(presetConfig.particleCount);
+    this.particleEngine.setActiveParticleCount(budgets.photoParticleCount);
+    this.particleEngine.setRenderMode(this.qualityOverrides.particleRenderMode);
     this.scene.add(this.particleEngine.getObject());
 
     this.photoSurface = new PhotoSurface();
@@ -794,6 +850,7 @@ export class RenderEngine {
 
   private ensureBotanicalFormations(): void {
     if (!this.flowerEngine || (this.flowerBudBuffer && this.flowerDetachedBuffer)) return;
+    this.quality.markCpuSetupFrame('Botanical surface sampling');
     const sampled = sampleFlowerTargets(
       this.flowerEngine.getPetalConfigs(),
       PARTICLE_BUFFER_CAPACITY,
@@ -865,6 +922,7 @@ export class RenderEngine {
       return cached;
     }
 
+    this.quality.markCpuSetupFrame(`Sampled ${key}`);
     const seqPlan = this.assetManager.getSequencePlan();
     const beatStr = key.startsWith('photo:') ? key.slice(6) : '0';
     const beatNum = Math.max(0, Number.parseInt(beatStr, 10) || 0);
@@ -923,15 +981,36 @@ export class RenderEngine {
     }
   }
 
+  private scheduleIdleWarmup(): void {
+    if (typeof window === 'undefined' || this.disposed) return;
+    if (this.idleWarmupTimerId !== null) {
+      window.clearTimeout(this.idleWarmupTimerId);
+    }
+    this.idleWarmupIndex = 1;
+    const step = () => {
+      if (this.disposed || this.webglStatus !== 'ready') return;
+      if (this.idleWarmupIndex <= 6) {
+        this.getOrCreateFormation(`photo:${this.idleWarmupIndex}`);
+        this.idleWarmupIndex += 1;
+        this.idleWarmupTimerId = window.setTimeout(step, 160);
+      } else {
+        this.getOrCreateFormation('heart-3d');
+        this.idleWarmupTimerId = null;
+      }
+    };
+    this.idleWarmupTimerId = window.setTimeout(step, 420);
+  }
+
   /**
    * O(1) quality scaling without buffer re-sampling on preset switches,
    * while deferring expensive Mosaic grid changes until outside mosaic views.
    */
   private applyQualityChangesSafely(): void {
     const config = this.quality.getPresetConfig();
+    const budgets = this.quality.getSubsystemBudgets();
     this.environment?.applyQualityConfig(config);
-    this.particleEngine?.setActiveParticleCount(config.particleCount);
-    this.memoryOrbitEngine?.setPerSlotBudget(getPerMemoryParticleBudget(config.id));
+    this.particleEngine?.setActiveParticleCount(budgets.photoParticleCount);
+    this.memoryOrbitEngine?.setPerSlotBudget(budgets.orbitPerMemoryCap);
     this.pendingMosaicRebuild = true;
     this.syncViewportSize();
   }
@@ -1142,6 +1221,9 @@ export class RenderEngine {
       });
       this.currentChoreography = ch;
 
+      this.quality.setSensitiveTransitionHold(
+        ch.vortexEnergy > 0.25 || ch.separationProgress > 0.15,
+      );
       if (this.quality.recordFrameTime(rawDtMs, nowMs)) {
         this.applyQualityChangesSafely();
       }
@@ -1178,7 +1260,15 @@ export class RenderEngine {
       const records = this.assetManager.getRecords();
       const seqPlan = this.assetManager.getSequencePlan();
 
-      if (this.inspectionMode !== 'none') {
+      if (this.labEnabled) {
+        this.renderGraphicsLabScene(
+          timelineState.reducedMotion,
+          dpr,
+          aspect,
+          hover,
+          disturbanceEnvelope,
+        );
+      } else if (this.inspectionMode !== 'none') {
         this.renderIsolatedInspectionMode(
           timelineState.reducedMotion,
           dpr,
@@ -1245,6 +1335,10 @@ export class RenderEngine {
           photoBlendT: 0.15,
           photoBeatIndex: ch.activePaletteBeat,
           photoEnvOverride: activeRec.envOverride,
+          atmosphereOverride: this.qualityOverrides.atmosphereOverride,
+          opticalEffectsEnabled:
+            this.qualityOverrides.opticalEffectsEnabled &&
+            this.quality.getSubsystemBudgets().opticalEffectsEnabled,
           tuning: this.tuning,
         });
 
@@ -1270,6 +1364,10 @@ export class RenderEngine {
             : ch.interactionMode === 'transit'
               ? disturbanceEnvelope * 0.15
               : 0;
+        const photoScreenH = this.cameraDirector.computePhotoScreenHeightPx(
+          planeSize.planeHeight,
+          this.viewportHeight,
+        );
         this.particleEngine.update({
           localT: ch.particleLocalT,
           mode: ch.particleMode,
@@ -1287,6 +1385,9 @@ export class RenderEngine {
           restingLock: ch.particleRestingLock,
           heartHalfExtent,
           heartActive: ch.interactionMode === 'photo-heart',
+          photoScreenHeightPx: photoScreenH,
+          photoAspect: displayRec.aspect,
+          particleSizeScale: this.qualityOverrides.particleSizeScale,
           tapWorldPos: this.tapWorldPos,
           disturbanceEnvelope: particleTapEnv,
           tuning: this.tuning,
@@ -1294,9 +1395,11 @@ export class RenderEngine {
 
         // Living Botanical Evolution: Rose -> Petal Vortex -> Sacred Blush Lotus -> Celestial Flower
         if (this.flowerEngine) {
+          const budgets = this.quality.getSubsystemBudgets();
           this.flowerEngine.update({
             config: {
               ...DEFAULT_FLOWER_INSPECTION_STATE.config,
+              petalCount: budgets.petalCount,
               bloomProgress: ch.bloomProgress,
               separationProgress: ch.separationProgress,
             },
@@ -1306,6 +1409,9 @@ export class RenderEngine {
             scale: ch.flowerScale,
             celestialShift: ch.particleCelestialMix,
             formMorph: ch.flowerFormMorph,
+            improvedBotanical: this.qualityOverrides.improvedBotanicalEnabled,
+            opticalEffectsEnabled:
+              this.qualityOverrides.opticalEffectsEnabled && budgets.opticalEffectsEnabled,
             tapStrength: ch.interactionMode === 'botanical' ? disturbanceEnvelope : 0,
             tapWorldPos: this.tapWorldPos,
             lighting,
@@ -1663,6 +1769,266 @@ export class RenderEngine {
       },
       activePhotoPalette: primaryRec.palette,
       tuning: { ...this.tuning, paletteMode: 'photo-adaptive', showCalibrationCore: false },
+    });
+  }
+
+  /**
+   * Isolated 8-scene Cinematic Graphics Laboratory (`?lab=graphics`) sharing the
+   * persistent renderer, shaders, and budgets for direct A/B mobile & desktop visual tuning.
+   */
+  private renderGraphicsLabScene(
+    reducedMotion: boolean,
+    dpr: number,
+    aspect: number,
+    hover: { x: number; y: number },
+    disturbanceEnvelope: number,
+  ): void {
+    if (!this.environment || !this.particleEngine || !this.photoSurface) return;
+
+    const records = this.assetManager.getRecords();
+    const seqPlan = this.assetManager.getSequencePlan();
+    const beatIdx = this.activeSlotIndices[0] ?? 0;
+    const activeIdx = seqPlan.slotIndices[beatIdx] ?? 0;
+    const rec = records[activeIdx] ?? records[0];
+    const planeSize = computePortraitPlaneSize(rec.width, rec.height);
+    this.activePhotoWorldWidth = planeSize.planeWidth;
+
+    const budgets = this.quality.getSubsystemBudgets();
+    const opticalOn =
+      this.qualityOverrides.opticalEffectsEnabled && budgets.opticalEffectsEnabled;
+    const impBot = this.qualityOverrides.improvedBotanicalEnabled;
+
+    this.photoSurface.getObject().visible = false;
+    this.galleryEngine?.update({
+      visibility: 0,
+      galleryProgress: 0,
+      spacing: 1,
+      aspect,
+      elapsedSeconds: this.elapsedSeconds,
+      reducedMotion,
+      focusedPhotoIndex: null,
+      descriptors: [],
+    });
+    this.mosaicEngine?.update({
+      opacity: 0,
+      assemblyProgress: 0,
+      heroFade: 0,
+      elapsedSeconds: this.elapsedSeconds,
+      reducedMotion,
+    });
+    this.crystalEngine?.update({
+      visibility: 0,
+      revealProgress: 0,
+      iorRim: 1,
+      separationScale: 1,
+      elapsedSeconds: this.elapsedSeconds,
+      reducedMotion,
+    });
+    this.ribbonEngine?.update({
+      visibility: 0,
+      revealProgress: 0,
+      waveAmp: 1,
+      widthScale: 1,
+      elapsedSeconds: this.elapsedSeconds,
+      reducedMotion,
+    });
+
+    let particleVisible = false;
+    let srcKey = 'photo:0';
+    let dstKey = 'photo:0';
+    const localT = 1;
+    let restingLock = 1;
+    let ambientMix = 0;
+    let heartActive = false;
+    let forceTapEnv = disturbanceEnvelope;
+    let flowerOpacity = 0;
+    let bloomProgress = 0.84;
+    let separationProgress = 0;
+    let formMorph = 0;
+    let celShift = 0;
+    let orbitOpacity = 0;
+    let atmPreset = this.qualityOverrides.atmosphereOverride;
+
+    const photoDist = Math.max(4.6, this.labCameraDistance || (aspect < 0.78 ? 5.25 : 4.75));
+    let camAz = this.labCameraAzimuthDeg;
+    let camEl = this.labCameraElevationDeg;
+    let camDist = photoDist;
+    let camTargetY = 0;
+
+    switch (this.labScene) {
+      case 'typography':
+        particleVisible = true;
+        srcKey = 'typography:happy-birthday';
+        dstKey = 'typography:happy-birthday';
+        camAz = 0;
+        camEl = 0;
+        if (atmPreset === 'auto') atmPreset = 'celestial-midnight';
+        break;
+      case 'photo':
+        particleVisible = true;
+        srcKey = `photo:${beatIdx}`;
+        dstKey = `photo:${beatIdx}`;
+        camAz = 0;
+        camEl = 0;
+        if (atmPreset === 'auto') atmPreset = 'photographic-stillness';
+        break;
+      case 'heart-tap':
+        particleVisible = true;
+        srcKey = `photo:${beatIdx}`;
+        dstKey = `photo:${beatIdx}`;
+        camAz = 0;
+        camEl = 0;
+        heartActive = true;
+        forceTapEnv =
+          disturbanceEnvelope > 0.02
+            ? disturbanceEnvelope
+            : 0.45 + 0.45 * Math.sin(this.elapsedSeconds * 1.8);
+        if (atmPreset === 'auto') atmPreset = 'photographic-stillness';
+        break;
+      case 'rose':
+        flowerOpacity = 1;
+        bloomProgress = 0.88;
+        camDist = this.labCameraDistance || 3.4;
+        camTargetY = 0.04;
+        if (atmPreset === 'auto') atmPreset = 'botanical-crimson';
+        break;
+      case 'petals':
+        flowerOpacity = 1;
+        bloomProgress = 0.96;
+        separationProgress = 0.56;
+        camDist = this.labCameraDistance || 4.1;
+        camEl = 16;
+        if (atmPreset === 'auto') atmPreset = 'botanical-crimson';
+        break;
+      case 'atmosphere':
+        particleVisible = true;
+        srcKey = 'typography:happy-birthday';
+        dstKey = 'typography:happy-birthday';
+        restingLock = 0.35;
+        ambientMix = 0.72;
+        camAz = 0;
+        camEl = 6;
+        if (atmPreset === 'auto') atmPreset = 'botanical-crimson';
+        break;
+      case 'celestial':
+        flowerOpacity = 1;
+        bloomProgress = 1.0;
+        formMorph = 2.0;
+        celShift = 1.0;
+        camDist = this.labCameraDistance || 3.65;
+        camEl = 28;
+        if (atmPreset === 'auto') atmPreset = 'celestial-midnight';
+        break;
+      case 'combined':
+        flowerOpacity = 1;
+        bloomProgress = 1.0;
+        formMorph = 2.0;
+        celShift = 1.0;
+        orbitOpacity = 1;
+        camAz = 8;
+        camEl = 16;
+        camDist = this.labCameraDistance || (aspect < 0.78 ? 5.3 : 4.75);
+        if (atmPreset === 'auto') atmPreset = 'celestial-midnight';
+        break;
+    }
+
+    this.cameraDirector.updateInspectionOrbit({
+      distance: camDist,
+      azimuthDeg: camAz,
+      elevationDeg: camEl,
+      targetY: camTargetY,
+      hoverX: hover.x,
+      hoverY: hover.y,
+      reducedMotion,
+    });
+
+    this.environment.update({
+      visualProgress: celShift > 0.5 ? 0.92 : 0.76,
+      elapsedSeconds: this.elapsedSeconds,
+      pixelRatio: dpr,
+      reducedMotion,
+      disturbanceEnvelope: forceTapEnv,
+      tapWorldPos: this.tapWorldPos,
+      vortexEnergy: separationProgress,
+      restingCalmness: particleVisible && flowerOpacity === 0 ? 0.85 : 0.25,
+      celestialShift: celShift,
+      envWeights: {
+        midnight: atmPreset === 'celestial-midnight' ? 0.4 : 0.1,
+        bloom: atmPreset === 'botanical-crimson' ? 0.8 : 0.1,
+        petals: separationProgress,
+        celestial: celShift,
+        photoStillness: atmPreset === 'photographic-stillness' ? 0.85 : 0.1,
+        crystal: 0,
+        silk: 0,
+      },
+      activePhotoPalette: rec.palette,
+      atmosphereOverride: atmPreset,
+      opticalEffectsEnabled: opticalOn,
+      tuning: this.tuning,
+    });
+
+    const lighting = this.environment.getLightingSnapshot();
+
+    this.particleEngine.getObject().visible = particleVisible;
+    if (particleVisible) {
+      const sBuf = this.getOrCreateFormation(srcKey);
+      const dBuf = this.getOrCreateFormation(dstKey);
+      this.particleEngine.ensureFormationPair(sBuf, dBuf);
+      const screenH = this.cameraDirector.computePhotoScreenHeightPx(
+        planeSize.planeHeight,
+        this.viewportHeight,
+      );
+      this.particleEngine.update({
+        localT,
+        mode: 'photo-morph',
+        elapsedSeconds: this.elapsedSeconds,
+        pixelRatio: dpr,
+        aspect,
+        reducedMotion,
+        sharpOpacity: 0,
+        particleVisibility: 1,
+        ambientMix,
+        celestialMix: celShift,
+        restingLock,
+        heartHalfExtent: planeSize.planeWidth * 0.15,
+        heartActive,
+        photoScreenHeightPx: screenH,
+        photoAspect: rec.aspect,
+        particleSizeScale: this.qualityOverrides.particleSizeScale,
+        tapWorldPos: this.tapWorldPos,
+        disturbanceEnvelope: forceTapEnv,
+        tuning: this.tuning,
+      });
+    }
+
+    this.flowerEngine?.update({
+      config: {
+        ...DEFAULT_FLOWER_INSPECTION_STATE.config,
+        petalCount: budgets.petalCount,
+        bloomProgress,
+        separationProgress,
+      },
+      elapsedSeconds: this.elapsedSeconds,
+      reducedMotion,
+      opacity: flowerOpacity,
+      scale: 1,
+      celestialShift: celShift,
+      formMorph,
+      improvedBotanical: impBot,
+      opticalEffectsEnabled: opticalOn,
+      tapStrength: disturbanceEnvelope,
+      tapWorldPos: this.tapWorldPos,
+      lighting,
+    });
+
+    this.memoryOrbitEngine?.update({
+      opacity: orbitOpacity,
+      emergence: orbitOpacity,
+      elapsedSeconds: this.elapsedSeconds,
+      pixelRatio: dpr,
+      aspect,
+      reducedMotion,
+      focusedSlot: this.orbitFocusedSlot,
     });
   }
 

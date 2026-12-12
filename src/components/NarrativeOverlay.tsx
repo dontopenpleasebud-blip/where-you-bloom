@@ -18,6 +18,7 @@ export interface NarrativeOverlayProps {
   isAutoPlaying: boolean;
   controlsVisible: boolean;
   inspectionMode: InspectionMode;
+  labEnabled?: boolean;
   onToggleReducedMotion: () => void;
   onToggleControls: () => void;
   onToggleAutoPlay: () => void;
@@ -71,6 +72,7 @@ export function NarrativeOverlay({
   isAutoPlaying,
   controlsVisible,
   inspectionMode,
+  labEnabled = false,
   onToggleReducedMotion,
   onToggleControls,
   onToggleAutoPlay,
@@ -87,7 +89,7 @@ export function NarrativeOverlay({
     currentChapter?.id === 'photographic-orbit' ||
     currentChapter?.id === 'spatial-memory-gallery' ||
     currentChapter?.id === 'mosaic-assembly';
-  const isInspecting = inspectionMode !== 'none';
+  const isInspecting = inspectionMode !== 'none' || labEnabled;
 
   const enterT = clamp01(chapterProgress / 0.16);
   const exitT = clamp01((1 - chapterProgress) / 0.14);
